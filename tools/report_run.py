@@ -3901,6 +3901,224 @@ def _program_for(cfg: dict, wanted: str | None) -> str:
     return names[0] if names else "other"
 
 
+# -------------------------------------------------------------- harness report
+# `agentsafe-harness check` reads the harness's rules for double entries and
+# contradictions, `candidates` ranks the tool calls that give agents trouble. The
+# tracker keeps open issues per harness version from them, so each version is
+# reported once. Only the fields below leave the machine, each cut to a size.
+HARNESS_TOOL = "agentsafe-harness"
+HARNESS_DAYS = 7
+REPORT_KIND = "harness_report"
+# Finding ids are scheme 1, and the tracker's `harness_issues.finding_id` makes
+# the same ids: tests/test_reporter_harness.py holds the two equal.
+ID_SCHEME = 1
+FINDING_KINDS = ("contradiction", "stale-quote", "drift", "double-entry", "size")
+FAMILY_COUNTS = ("denials", "retries", "quoting", "timeouts", "popups", "nonzero")
+REPORT_FINDINGS = 50
+REPORT_IDS = 2000
+REPORT_FAMILIES = 10
+REPORT_CHAINS = 10
+REPORT_TEXT = 300
+REPORT_EXAMPLES = 5
+TOOL_TIMEOUT_S = {"check": 300, "candidates": 120}
+
+
+def _cut(value: object, limit: int = REPORT_TEXT) -> str:
+    return " ".join(str(value).split())[:limit]
+
+
+def _count(value: object) -> int:
+    return int(value) if isinstance(value, int | float) and value > 0 else 0
+
+
+def _squash(text: object) -> str:
+    return " ".join(str(text).split()).casefold()
+
+
+def _side_key(side: object) -> str:
+    if not isinstance(side, dict):
+        return ""
+    file = str(side.get("file", "")).replace("\\", "/")
+    return f"{file}\x00{_squash(side.get('text', ''))}"
+
+
+def finding_id(finding: dict) -> str:
+    """The tracker's id for a finding: its kind, both sides' files and wording,
+    never a line number, with the two sides in a fixed order."""
+    sides = sorted((_side_key(finding.get("a")), _side_key(finding.get("b"))))
+    text = "\x01".join([str(finding["kind"]), *sides])
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def _finding_side(side: object) -> dict | None:
+    if not isinstance(side, dict):
+        return None
+    return {
+        "file": _cut(side.get("file", "")),
+        "line": _count(side.get("line")),
+        "text": _cut(side.get("text", "")),
+    }
+
+
+def compact_check(doc: dict) -> dict:
+    """The findings of a `check` report as the tracker takes them: the id of every
+    finding, the top few in full, and the count of each kind."""
+    found: dict[str, dict] = {}
+    counts: dict[str, int] = {}
+    for raw in doc.get("findings") or []:
+        a = _finding_side(raw.get("a")) if isinstance(raw, dict) else None
+        if a is None or not a["file"] or raw.get("kind") not in FINDING_KINDS:
+            continue
+        counts[raw["kind"]] = counts.get(raw["kind"], 0) + 1
+        finding = {
+            "kind": raw["kind"],
+            "how": _cut(raw.get("how", ""), 200),
+            "a": a,
+            "b": _finding_side(raw.get("b")),
+            "resolution": _cut(raw.get("resolution", "")),
+        }
+        found.setdefault(finding_id(finding), finding)
+    ids = sorted(found)
+    # Worst kind first, so the detail kept is the kind that costs most.
+    ranked = sorted(found.items(), key=lambda kv: FINDING_KINDS.index(kv[1]["kind"]))
+    return {
+        "findings_total": len(ids),
+        "finding_ids": ids[:REPORT_IDS],
+        "findings": [f for _, f in ranked[:REPORT_FINDINGS]],
+        "finding_counts": counts,
+    }
+
+
+def compact_candidates(doc: dict) -> dict:
+    """The families and chains of a `candidates` report, top few of each. The
+    checker keeps argument values out; this keeps only the fields it names."""
+    families = []
+    for raw in (doc.get("families") or [])[:REPORT_FAMILIES]:
+        if not isinstance(raw, dict) or not raw.get("family"):
+            continue
+        family = {
+            "family": _cut(raw["family"], 80),
+            "calls": _count(raw.get("calls")),
+            "score": _count(raw.get("score")),
+            "examples": [
+                _cut(e, 20) for e in (raw.get("examples") or [])[:REPORT_EXAMPLES]
+            ],
+        }
+        family.update({name: _count(raw.get(name)) for name in FAMILY_COUNTS})
+        families.append(family)
+    chains = []
+    for raw in (doc.get("chains") or [])[:REPORT_CHAINS]:
+        if not isinstance(raw, dict) or not raw.get("from") or not raw.get("to"):
+            continue
+        chain = {
+            "from": _cut(raw["from"], 80),
+            "to": _cut(raw["to"], 80),
+            "count": _count(raw.get("count")),
+        }
+        if raw.get("example"):
+            chain["example"] = _cut(raw["example"], 20)
+        chains.append(chain)
+    window = doc.get("window") if isinstance(doc.get("window"), dict) else {}
+    return {
+        "families": families,
+        "chains": chains,
+        "window": {k: _count(window.get(k)) for k in ("days", "files", "calls")},
+    }
+
+
+def run_harness_tool(exe: str, command: str, extra: list[str]) -> dict | str:
+    """One `agentsafe-harness` command's JSON report, or the sentence saying why
+    there is none. Exit 0 and 1 are reports (no findings, findings); 2 and 3 are
+    a source that could not be read and a refusal."""
+    argv = [exe, command, *extra, "--agentsafe-out", "json"]
+    try:
+        done = subprocess.run(
+            argv,
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            timeout=TOOL_TIMEOUT_S[command],
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return f"{command} took longer than {TOOL_TIMEOUT_S[command]} s"
+    except OSError as err:
+        return f"{command} could not start: {err.strerror or err}"
+    if done.returncode not in (0, 1):
+        return f"{command} exited {done.returncode}"
+    doc = _read_json_bytes(done.stdout)
+    if not isinstance(doc, dict):
+        return f"{command} printed no JSON object"
+    return doc
+
+
+def harness_marker(program: str) -> str:
+    return os.path.join(STATE_DIR, f"harness-report-{program}.json")
+
+
+def harness_report(
+    target: dict,
+    program: str,
+    version: str,
+    exe: str | None,
+    force: bool = False,
+) -> tuple[str, int]:
+    """Post the harness report for `version` unless it was posted already; the
+    line to print and the exit status. A missing tool or a failed command skips
+    the report and is not an error, so nothing that calls this can be stopped."""
+    marker = harness_marker(program)
+    if not force and _read_json(marker, {}).get("version") == version:
+        return f"harness report: {version[:19]} already sent", 0
+    path = exe if exe and os.path.isfile(exe) else shutil.which(exe or HARNESS_TOOL)
+    if not path:
+        return f"harness report: {exe or HARNESS_TOOL} not found, skipped", 0
+    check = run_harness_tool(path, "check", [])
+    if isinstance(check, str):
+        return f"harness report: {check}, skipped", 0
+    ranking = run_harness_tool(path, "candidates", ["--days", str(HARNESS_DAYS)])
+    if isinstance(ranking, str):
+        return f"harness report: {ranking}, skipped", 0
+    report = {
+        "kind": REPORT_KIND,
+        "harness_version": version,
+        "id_scheme": ID_SCHEME,
+        **compact_check(check),
+        **compact_candidates(ranking),
+    }
+    if isinstance(check.get("version"), str):
+        report["check_version"] = _cut(check["version"], 80)
+    status, body = post(target, report)
+    if not 200 <= status < 300:
+        return f"harness report: {status} {body.strip()[:200]}", 1
+    os.makedirs(STATE_DIR, exist_ok=True)
+    stamp = datetime.now().astimezone().isoformat(timespec="seconds")
+    with open(marker, "w", encoding="utf-8") as fh:
+        json.dump({"version": version, "sent": stamp}, fh)
+    return (
+        f"harness report: {report['findings_total']} findings and "
+        f"{len(report['families'])} families sent for {version[:19]}",
+        0,
+    )
+
+
+def cli_harness_report(args: argparse.Namespace, cfg: dict, program: str) -> int:
+    try:
+        version = build_run(args, cfg, program)["harness_version"]
+    except SystemExit as err:
+        print(f"harness report: {err}, skipped")
+        return 0
+    target = dict(agent_config(cfg, program))
+    if args.webhook:
+        target["webhook_url"] = args.webhook
+    if args.insecure:
+        target["insecure"] = True
+    line, code = harness_report(
+        target, program, version, args.agentsafe_harness, args.resend
+    )
+    print(line)
+    return code
+
+
 def cli(argv: list[str]) -> int:
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -3940,6 +4158,21 @@ def cli(argv: list[str]) -> int:
     )
     p.add_argument(
         "--print-version", action="store_true", help="print the version and exit"
+    )
+    p.add_argument(
+        "--harness-report",
+        action="store_true",
+        help="post agentsafe-harness's findings and tool-call ranking once per version",
+    )
+    p.add_argument(
+        "--agentsafe-harness",
+        metavar="PATH",
+        help="with --harness-report: the agentsafe-harness program (default: on PATH)",
+    )
+    p.add_argument(
+        "--resend",
+        action="store_true",
+        help="with --harness-report: post again for a version already reported",
     )
     p.add_argument("--outcome", choices=OUTCOMES)
     p.add_argument("--task-id")
@@ -3990,6 +4223,8 @@ def cli(argv: list[str]) -> int:
         run = build_run(args, cfg, program)
         print(run["harness_version"])
         return 0
+    if args.harness_report:
+        return cli_harness_report(args, cfg, program)
     if not args.outcome:
         p.error("--outcome is required")
     run = build_run(args, cfg, program)
