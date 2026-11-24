@@ -111,7 +111,39 @@ SERVICE_RETAG_RUNS: Final = "retag_runs"
 ATTR_RUNS: Final = "runs"
 MAX_RETAG: Final = 50
 
+# The harness report: what `agentsafe-harness check` and `candidates` found, posted
+# with the harness version they read. A webhook body names it with `kind`; a body
+# with no kind is a run.
+KIND_HARNESS_REPORT: Final = "harness_report"
+SERVICE_RECORD_HARNESS_REPORT: Final = "record_harness_report"
+FIELD_KIND: Final = "kind"
+FIELD_CHECK_VERSION: Final = "check_version"
+FIELD_FINDINGS: Final = "findings"
+FIELD_FINDING_IDS: Final = "finding_ids"
+FIELD_FINDINGS_TOTAL: Final = "findings_total"
+FIELD_FINDING_COUNTS: Final = "finding_counts"
+FIELD_FAMILIES: Final = "families"
+FIELD_CHAINS: Final = "chains"
+FIELD_WINDOW: Final = "window"
+FIELD_ID_SCHEME: Final = "id_scheme"
+# Finding ids are scheme 1: `harness_issues.finding_id`. A reporter that hashes
+# another way would close every issue and open it again, so it is refused.
+ID_SCHEME: Final = 1
+FINDING_KINDS: Final = ("contradiction", "stale-quote", "drift", "double-entry", "size")
+# Detail for the top findings, ids for all of them: the ids settle which issues a
+# report no longer contains, the detail is what a person reads.
+MAX_REPORT_FINDINGS: Final = 100
+MAX_REPORT_IDS: Final = 2000
+MAX_REPORT_FAMILIES: Final = 25
+MAX_REPORT_CHAINS: Final = 25
+MAX_FINDING_TEXT: Final = 500
+# Issues and families shown as entity attributes, and the text kept with each.
+SHOWN_ISSUES: Final = 10
+SHOWN_FAMILIES: Final = 10
+SHOWN_TEXT: Final = 120
+
 EVENT_RUN_RECORDED: Final = f"{DOMAIN}_run_recorded"
+EVENT_HARNESS_REPORT: Final = f"{DOMAIN}_harness_report"
 EVENT_REGRESSION: Final = f"{DOMAIN}_regression"
 
 ISSUE_REGRESSED: Final = "harness_regressed"

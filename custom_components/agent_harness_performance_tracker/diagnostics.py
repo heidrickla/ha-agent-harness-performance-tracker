@@ -4,7 +4,9 @@ The per-harness figures and the last runs are the diagnostic value. The
 webhook id is the reporter's only credential and is redacted; run notes are
 free text a reporter may have filled with anything and are redacted too.
 Task ids and harness versions stay: they are labels the operator chose and
-the subject of a report about them.
+the subject of a report about them. The harness issues keep their files, lines
+and versions; the rule text they quote and the resolution drawn from it are free
+text and are redacted too.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from .const import CONF_WEBHOOK_ID, FIELD_NOTES
 from .coordinator import TrackerConfigEntry
 
 TO_REDACT = {CONF_WEBHOOK_ID, FIELD_NOTES}
+TO_REDACT_HARNESS = {"text", "resolution"}
 LAST_RUNS = 25
 
 
@@ -52,6 +55,13 @@ async def async_get_config_entry_diagnostics(
             "regressed_tasks": list(snap.regressed_tasks),
         },
         "versions": [s.as_dict() for s in snap.versions.values()],
+        "harness": {
+            "report": data.store.harness_report,
+            "issues": [
+                async_redact_data(dict(issue), TO_REDACT_HARNESS)
+                for issue in data.store.issues.values()
+            ],
+        },
         "last_runs": [
             async_redact_data(dict(run), TO_REDACT)
             for run in data.store.runs[-LAST_RUNS:]

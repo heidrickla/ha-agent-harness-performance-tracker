@@ -5,7 +5,8 @@ restart and rides along in a backup. Bounded: the newest `retention` runs are
 kept and older ones dropped, because the value is in the per-harness figures
 and the recorder already holds every sensor value those produced. Beside the
 runs: the pinned baseline, the reporter's last file selection, and the recent
-run keys that make a repeated post a no-op.
+run keys that make a repeated post a no-op, and the harness issues the checker
+reports, bounded by the same retention as the runs.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN, MAX_RUN_KEYS
+from .harness_issues import apply_report, report_meta, trim
 
 STORAGE_VERSION = 1
 
@@ -31,6 +33,8 @@ class RunStore:
         self._pinned: str | None = None
         self._selection: dict[str, Any] | None = None
         self._run_keys: list[str] = []
+        self._issues: dict[str, dict[str, Any]] = {}
+        self._harness_report: dict[str, Any] | None = None
         self._retention = retention
         self._loaded = False
 
@@ -41,6 +45,8 @@ class RunStore:
             self._pinned = data.get("pinned") or None
             self._selection = data.get("selection") or None
             self._run_keys = [str(k) for k in data.get("run_keys", [])]
+            self._issues = dict(data.get("issues", {}))
+            self._harness_report = data.get("harness_report") or None
         self._loaded = True
 
     @property
@@ -59,6 +65,16 @@ class RunStore:
     def selection(self) -> dict[str, Any] | None:
         """The harness files the reporter selected for the last run."""
         return self._selection
+
+    @property
+    def issues(self) -> dict[str, dict[str, Any]]:
+        """Every harness issue, open and resolved, by finding id."""
+        return self._issues
+
+    @property
+    def harness_report(self) -> dict[str, Any] | None:
+        """What the latest harness report held beside its findings."""
+        return self._harness_report
 
     def seen(self, run_key: str) -> bool:
         return run_key in self._run_keys
@@ -133,6 +149,17 @@ class RunStore:
             await self._async_save()
         return changed
 
+    async def async_apply_harness_report(
+        self, report: dict[str, Any], now: str
+    ) -> dict[str, int]:
+        """Fold a harness report into the issues and keep what it said of tool
+        calls. Answers how many issues it opened, reopened and resolved."""
+        changes = apply_report(self._issues, report, now)
+        self._harness_report = report_meta(report, now, changes.pop("unlisted"))
+        trim(self._issues, self._retention)
+        await self._async_save()
+        return changes
+
     async def async_set_pinned(self, version: str | None) -> None:
         self._pinned = version or None
         await self._async_save()
@@ -144,6 +171,8 @@ class RunStore:
                 "pinned": self._pinned,
                 "selection": self._selection,
                 "run_keys": self._run_keys,
+                "issues": self._issues,
+                "harness_report": self._harness_report,
             }
         )
 

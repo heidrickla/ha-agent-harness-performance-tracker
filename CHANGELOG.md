@@ -2,6 +2,17 @@
 
 Newest first, in the style of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Harness issues. The reporter's `--harness-report` runs `agentsafe-harness check` and `candidates --days 7` and posts both with the harness version, once per version; a missing tool or a failed command is one line and no error. The webhook (a body with `"kind": "harness_report"`) and the `record_harness_report` action keep one issue per finding under an id made from its kind, both files and both wordings, never a line number. An issue records the version that first showed it and the last that did; the first later version whose report no longer holds it resolves it, and a finding that comes back reopens it. Issues share the run log's retention.
+- Three sensors on the agent's device: open harness issues (the top ten as attributes), harness issues resolved by the latest report's version, and the top tool-call trouble family (the ranked families, chains and window as attributes), with a harness report event, translations, icons and diagnostics that redact the quoted rule text.
+
+### Changed
+
+- `tools/report_run.py` matches the estate hook's denial classes again (a plugin's or hook's refusal is classed by its rule; a refusal with no verdict is classed apart) and is formatted at this repository's ruff settings.
+
 ## [0.7.2] - 2026-10-31
 
 ### Changed

@@ -13,6 +13,8 @@ from homeassistant.helpers import config_validation as cv
 
 from .const import (
     FIELD_APPROVALS,
+    FIELD_CHAINS,
+    FIELD_CHECK_VERSION,
     FIELD_CLIENT,
     FIELD_CLIENT_VERSION,
     FIELD_COST,
@@ -20,7 +22,13 @@ from .const import (
     FIELD_DENIALS,
     FIELD_DURATION,
     FIELD_EFFORT,
+    FIELD_FAMILIES,
+    FIELD_FINDING_COUNTS,
+    FIELD_FINDING_IDS,
+    FIELD_FINDINGS,
+    FIELD_FINDINGS_TOTAL,
     FIELD_HARNESS,
+    FIELD_ID_SCHEME,
     FIELD_INPUT_TOKENS,
     FIELD_INTERVENTIONS,
     FIELD_MANIFEST,
@@ -37,10 +45,18 @@ from .const import (
     FIELD_TOOL_CALLS,
     FIELD_TURNS,
     FIELD_VERIFIED,
+    FIELD_WINDOW,
+    FINDING_KINDS,
+    ID_SCHEME,
     MAX_CLASS_NAME,
     MAX_DENIAL_CLASSES,
+    MAX_FINDING_TEXT,
     MAX_NOTES,
     MAX_PATH,
+    MAX_REPORT_CHAINS,
+    MAX_REPORT_FAMILIES,
+    MAX_REPORT_FINDINGS,
+    MAX_REPORT_IDS,
     MAX_TEXT,
     OUTCOMES,
     SELECTION_AUTOMATIC,
@@ -124,7 +140,88 @@ RUN_FIELDS: dict[Any, Any] = {
 
 RUN_SCHEMA = vol.Schema(RUN_FIELDS)
 
+# The harness report. Items inside it drop keys they do not know, so a newer
+# checker still reports; the report itself refuses them, which catches a typo.
+_NAME = vol.All(cv.string, vol.Length(min=1, max=MAX_CLASS_NAME))
+_FREE_TEXT = vol.All(cv.string, vol.Length(max=MAX_FINDING_TEXT))
+_FINDING_ID = vol.All(cv.string, vol.Match(r"^[0-9a-f]{16}$"))
+_SIDE = vol.Schema(
+    {
+        vol.Required("file"): _PATH,
+        vol.Required("line"): _COUNT,
+        vol.Required("text"): _FREE_TEXT,
+    },
+    extra=vol.REMOVE_EXTRA,
+)
+_FINDING = vol.Schema(
+    {
+        vol.Required("kind"): vol.In(FINDING_KINDS),
+        vol.Optional("how", default=""): vol.All(cv.string, vol.Length(max=MAX_TEXT)),
+        vol.Required("a"): _SIDE,
+        vol.Optional("b", default=None): vol.Any(None, _SIDE),
+        vol.Optional("resolution", default=""): _FREE_TEXT,
+    },
+    extra=vol.REMOVE_EXTRA,
+)
+# The counts a family carries: why its calls were trouble.
+_TROUBLE = ("denials", "retries", "quoting", "timeouts", "popups", "nonzero")
+_FAMILY_FIELDS: dict[Any, Any] = {
+    vol.Required("family"): _NAME,
+    vol.Required("calls"): _COUNT,
+    vol.Required("score"): _COUNT,
+    **{vol.Optional(name, default=0): _COUNT for name in _TROUBLE},
+    vol.Optional("examples", default=list): vol.All([TEXT], vol.Length(max=5)),
+}
+_FAMILY = vol.Schema(_FAMILY_FIELDS, extra=vol.REMOVE_EXTRA)
+_CHAIN = vol.Schema(
+    {
+        vol.Required("from"): _NAME,
+        vol.Required("to"): _NAME,
+        vol.Required("count"): _COUNT,
+        vol.Optional("example"): TEXT,
+    },
+    extra=vol.REMOVE_EXTRA,
+)
+_WINDOW = vol.Schema(
+    {
+        vol.Optional("days"): _COUNT,
+        vol.Optional("files"): _COUNT,
+        vol.Optional("calls"): _COUNT,
+    },
+    extra=vol.REMOVE_EXTRA,
+)
+
+REPORT_FIELDS: dict[Any, Any] = {
+    vol.Required(FIELD_HARNESS): TEXT,
+    vol.Optional(FIELD_CHECK_VERSION): TEXT,
+    vol.Optional(FIELD_ID_SCHEME, default=ID_SCHEME): vol.In((ID_SCHEME,)),
+    # The ids of every finding, and the findings' detail for the top few. An issue
+    # is resolved when its id is not among the ids, so the ids are the full list.
+    vol.Required(FIELD_FINDINGS_TOTAL): _COUNT,
+    vol.Required(FIELD_FINDING_IDS): vol.All(
+        [_FINDING_ID], vol.Length(max=MAX_REPORT_IDS)
+    ),
+    vol.Required(FIELD_FINDINGS): vol.All(
+        [_FINDING], vol.Length(max=MAX_REPORT_FINDINGS)
+    ),
+    vol.Optional(FIELD_FINDING_COUNTS, default=dict): vol.All(
+        {vol.In(FINDING_KINDS): _COUNT}
+    ),
+    vol.Required(FIELD_FAMILIES): vol.All(
+        [_FAMILY], vol.Length(max=MAX_REPORT_FAMILIES)
+    ),
+    vol.Required(FIELD_CHAINS): vol.All([_CHAIN], vol.Length(max=MAX_REPORT_CHAINS)),
+    vol.Optional(FIELD_WINDOW): _WINDOW,
+}
+
+REPORT_SCHEMA = vol.Schema(REPORT_FIELDS)
+
 
 def validate_run(payload: dict[str, Any]) -> dict[str, Any]:
     """The run as stored, or raise vol.Invalid naming the field."""
     return dict(RUN_SCHEMA(payload))
+
+
+def validate_report(payload: dict[str, Any]) -> dict[str, Any]:
+    """The harness report as stored, or raise vol.Invalid naming the field."""
+    return dict(REPORT_SCHEMA(payload))

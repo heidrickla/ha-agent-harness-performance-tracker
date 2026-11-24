@@ -92,6 +92,65 @@ record_run:
         text:
           multiline: true
 
+record_harness_report:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: agent_harness_performance_tracker
+    harness_version:
+      required: true
+      example: "sha256:3f9a1c2e"
+      selector:
+        text:
+    check_version:
+      example: "sha256:0b44e1d2"
+      selector:
+        text:
+    id_scheme:
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 1
+          mode: box
+    findings_total:
+      required: true
+      example: 14
+      selector:
+        number:
+          min: 0
+          mode: box
+    finding_ids:
+      required: true
+      example: '["3f9a1c2e5b7d8a90"]'
+      selector:
+        object:
+    findings:
+      required: true
+      example: '[{"kind": "double-entry", "how": "text", "a": {"file": "AGENTS.md", "line": 12, "text": "Never push without a yes."}, "b": {"file": "records/rules-git.md", "line": 40, "text": "Never push without a yes."}, "resolution": "Keep the rules-git.md line."}]'
+      selector:
+        object:
+    finding_counts:
+      example: '{"double-entry": 9, "drift": 5}'
+      selector:
+        object:
+    families:
+      required: true
+      example: '[{"family": "ssh", "calls": 120, "score": 61, "denials": 4}]'
+      selector:
+        object:
+    chains:
+      required: true
+      example: '[{"from": "git", "to": "gh", "count": 7}]'
+      selector:
+        object:
+    window:
+      example: '{"days": 7, "files": 31, "calls": 4210}'
+      selector:
+        object:
+
 set_baseline:
   fields:
     config_entry_id:

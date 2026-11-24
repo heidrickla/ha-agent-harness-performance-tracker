@@ -161,6 +161,15 @@
           "fail": "Fail",
           "partial": "Partial"
         }
+      },
+      "open_harness_issues": {
+        "name": "Open harness issues"
+      },
+      "resolved_harness_issues": {
+        "name": "Harness issues resolved by version"
+      },
+      "top_tool_call_trouble": {
+        "name": "Top tool-call trouble"
       }
     },
     "binary_sensor": {
@@ -287,6 +296,56 @@
         "runs": {
           "name": "Runs",
           "description": "Each run's run_key or recorded_at time, mapped to its new task id."
+        }
+      }
+    },
+    "record_harness_report": {
+      "name": "Record harness report",
+      "description": "Records what the harness checker found in the harness of one version and which tool calls gave the agent the most trouble. An issue stays open while later reports hold its finding, and is resolved by the first later version whose report no longer does. A finding that comes back opens its issue again.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Agent",
+          "description": "The agent's config entry."
+        },
+        "harness_version": {
+          "name": "Harness version",
+          "description": "The version the checker read, as the reporter computes it."
+        },
+        "check_version": {
+          "name": "Checker version",
+          "description": "The checker's own digest of the files it read."
+        },
+        "id_scheme": {
+          "name": "Id scheme",
+          "description": "How the finding ids were made. Only 1 is accepted."
+        },
+        "findings_total": {
+          "name": "Findings",
+          "description": "How many distinct findings the checker made, including those past the detail cap."
+        },
+        "finding_ids": {
+          "name": "Finding ids",
+          "description": "The id of every finding. An open issue whose id is missing here is resolved."
+        },
+        "findings": {
+          "name": "Findings",
+          "description": "The top findings in full: kind, how found, both sides with file, line and text, and the proposed resolution."
+        },
+        "finding_counts": {
+          "name": "Finding counts",
+          "description": "How many findings of each kind, as a map of kind to count."
+        },
+        "families": {
+          "name": "Tool-call families",
+          "description": "The tool-call families that gave the agent trouble, worst first, each with its score and counts."
+        },
+        "chains": {
+          "name": "Tool-call chains",
+          "description": "Pairs of families that recur together, most frequent first."
+        },
+        "window": {
+          "name": "Window",
+          "description": "The days, files and calls the ranking read."
         }
       }
     }

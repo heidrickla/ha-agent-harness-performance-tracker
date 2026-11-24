@@ -34,7 +34,22 @@ Each run is one unit of work the agent finished. The reporter says which harness
 | Window success rate, window denials per 100 tool calls | The last `window` runs, whatever harness versions they used. The success rate's attributes carry the prior window and the versions inside. |
 | Recurring denial classes | Count of denial classes seen at least twice in the last `window` runs; `classes` maps each to its count. |
 | Last run | Outcome of the latest run; attributes carry its task, version, turns and duration. |
+| Open harness issues | Findings of the harness checker (double entries, contradictions, stale quotes, drift, sizes) that the latest report still holds. Unknown until a report arrives. Attributes: `harness_version`, `by_kind`, `reported_total`, `reported_by_kind`, `without_detail` (findings past the report's detail cap, which have no text to show) and `issues`, the top ten with both sides' file, line and text, the proposed resolution, the version that first showed the issue, the last that did, and `reopened`. |
+| Harness issues resolved by version | Issues the latest report's harness version closed: open before, absent from its report. Attributes carry the same `issues` list and `resolved_total` over all versions. |
+| Top tool-call trouble | The tool-call family that gave the agent the most trouble over the last seven days, as the checker ranks them. Attributes: `score`, `families` (the top ten, each with its calls, score and denials, retries, quoting, timeouts, popups and non-zero exits), `chains` and `window`. |
 | Harness regressed | On while either gate is failing. Each gate raises its own repair issue and fires an event. |
+
+## Harness issues
+
+The reporter can send what `agentsafe-harness check` found in the harness and what `agentsafe-harness candidates` ranked from the transcripts, once per harness version. The integration keeps one issue per finding, so a harness change and the issues it closed are read beside the pass rates of the same version.
+
+- A finding's id is its kind, both sides' files and the normalized wording of both sides, never a line number: moving a rule does not change its issue. The two sides are put in a fixed order.
+- A report opens an issue for each finding it carries in full, and keeps `first_seen_version` and `last_seen_version`.
+- An open issue whose id is absent from a later version's report is resolved in that version. Two reports of one version resolve nothing, and neither does a report that lists fewer ids than it found.
+- A finding that comes back opens its issue again; `reopened` counts how often.
+- Issues are kept with the run log and bounded by the same `retention` option: resolved issues go first, oldest resolution first.
+
+A report carries the id of every finding, so what a version no longer holds is known exactly, and the full detail of the top 50 (worst kind first). The rest are counted in `reported_total` and `without_detail`.
 
 ## The gate
 
@@ -224,6 +239,25 @@ curl --json @run.json "$URL"
 
 Both answer with the run count, the current version, its success rate and whether the gate is failing. A bad field is refused with its name. A GET on the webhook answers the agent's settings: `agent`, `agent_program`, `selection`, `harness_files`, `version_label`, `fingerprint_schema`.
 
+### The harness report
+
+A second kind of body on the same webhook, for the harness checker's findings. A body with `"kind": "harness_report"` is a report; a body with no kind is a run.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `harness_version` | text | The version the checker read, as the reporter computes it. |
+| `check_version` | text | The checker's own digest of the files it read. |
+| `id_scheme` | integer | How the ids were made; only 1 is accepted. |
+| `findings_total` | integer | Distinct findings, including those with no detail. |
+| `finding_ids` | list of 16 hex digits | The id of every finding, at most 2000. |
+| `findings` | list | The top findings in full, at most 100: `kind` (`contradiction`, `stale-quote`, `drift`, `double-entry`, `size`), `how`, `a` and `b` (`file`, `line`, `text`; `b` is null for a size) and `resolution`. |
+| `finding_counts` | map | Findings per kind. |
+| `families` | list | Tool-call families, worst first, at most 25: `family`, `calls`, `score`, `denials`, `retries`, `quoting`, `timeouts`, `popups`, `nonzero`, `examples`. |
+| `chains` | list | Pairs of families that recur together, at most 25: `from`, `to`, `count`, `example`. |
+| `window` | object | `days`, `files`, `calls` of the ranking. |
+
+The action `record_harness_report` takes `config_entry_id` and the same fields without `kind`. Both answer `harness_version`, `opened`, `reopened`, `resolved`, `open` and `resolved_by_version`, and fire `agent_harness_performance_tracker_harness_report`. A bad field is refused with its name.
+
 ### The reporter
 
 `tools/report_run.py`, standard library only, Python 3.10 or later; TOML settings are parsed from 3.11.
@@ -248,8 +282,11 @@ python tools/report_run.py --outcome pass --task-id hacs-audit
 | `--webhook URL` | Post here instead of the configured webhook. |
 | `--insecure` | Skip TLS verification, for a self-signed certificate. |
 | `--dry-run` | Print the record and exit. |
+| `--harness-report` | Run `agentsafe-harness check` and `candidates --days 7` and post both with the harness version, once per version: the version last reported is kept in the state directory, per agent, and a version already sent prints one line and runs nothing. A missing `agentsafe-harness`, a command that fails or runs over its time, or a harness with no files prints one line and exits 0; a report is posted only when both commands answered. The payload holds the fields of the table above and nothing else: the top 50 findings, 10 families and 10 chains, each text cut to 300 characters. |
+| `--agentsafe-harness PATH` | With `--harness-report`: the program to run, default the one on the path. |
+| `--resend` | With `--harness-report`: post again for a version already reported. |
 
-Exit 0 means recorded, 1 refused by Home Assistant, 2 bad arguments.
+Exit 0 means recorded, 1 refused by Home Assistant, 2 bad arguments. The hook never starts the checker: a report is a command, run when the harness changes.
 
 ### The hook
 
@@ -321,8 +358,9 @@ The ledger sits in `~/.claude/harness-ledger/` when that directory exists, other
 | `set_baseline` | `config_entry_id`, optional `harness_version` | `baseline_version`, `pinned`. Empty version unpins. |
 | `remove_runs` | `config_entry_id`, `run_keys` and/or `recorded_at` (1 to 50 runs in all) | `removed` (each removed run whole), `run_count`. Removes all the named runs or none; forgets their run keys so a run removed by mistake can be recorded again, and drops the file selection a removed run reported. |
 | `retag_runs` | `config_entry_id`, `runs`: each run's `run_key` or `recorded_at` mapped to its new task id (1 to 50) | `retagged` (each change: `run`, `recorded_at`, `from`, `to`), `run_count`, `regressed`, `regressed_tasks`. Changes all the named runs or none; everything else about a run stays, including its place in the log. |
+| `record_harness_report` | `config_entry_id` plus the fields of a harness report (see "The harness report") | `harness_version`, `opened`, `reopened`, `resolved`, `open`, `resolved_by_version`. An issue is resolved when a later version's report no longer lists its id; a finding that returns reopens its issue. |
 
-All four refuse an unknown entry and an unloaded entry; `set_baseline` refuses a version with no recorded runs, and `remove_runs` and `retag_runs` a name that matches no stored run, each with a message saying which. A run without a `run_key` is named by its `recorded_at`, which the run-recorded event and the Last run sensor carry.
+All five refuse an unknown entry and an unloaded entry; `set_baseline` refuses a version with no recorded runs, and `remove_runs` and `retag_runs` a name that matches no stored run, each with a message saying which. A run without a `run_key` is named by its `recorded_at`, which the run-recorded event and the Last run sensor carry.
 
 The webhook answers `recorded`, `run_count`, `harness_version`, `pass_rate`, `current_runs`, `confirmed`, `comparable_tasks`, `model_changed`, `regressed` and `window`; a pass rate is read with the number of runs behind it. `window` carries the window gate: `size`, `runs`, `pass_rate`, `prior_pass_rate`, `denials_per_run`, `prior_denials_per_run`, `denials_per_100_calls`, `prior_denials_per_100_calls`, `improvement`, `shared_tasks`, `regressed`, `versions` (a count) and `recurring_denials` (up to five `[class, count]` pairs). A repeated `run_key` answers `recorded: false`, `duplicate: true` and the run count.
 
@@ -331,6 +369,7 @@ The webhook answers `recorded`, `run_count`, `harness_version`, `pass_rate`, `cu
 | Event | When | Data |
 |---|---|---|
 | `agent_harness_performance_tracker_run_recorded` | every run | `entry_id`, `agent`, every run field except the manifest, `recorded_at` |
+| `agent_harness_performance_tracker_harness_report` | every harness report | `entry_id`, `agent`, `harness_version`, `opened`, `reopened`, `resolved` |
 | `agent_harness_performance_tracker_regression` | a gate turns on | `entry_id`, `agent`, `kind` (`version` or `window`); the version gate adds `harness_version`, `baseline_version`, `improvement`, `regressed_tasks`; the window gate adds `window`, `improvement`, `denials_per_100_calls`, `prior_denials_per_100_calls`, `versions`, `recurring_denials` |
 
 The regression event fires on the transition only; the repair issue stays until the gate clears.

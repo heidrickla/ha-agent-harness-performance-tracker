@@ -27,6 +27,7 @@ from .const import (
     DEFAULT_TOLERANCE,
     DEFAULT_WINDOW,
     DOMAIN,
+    EVENT_HARNESS_REPORT,
     EVENT_REGRESSION,
     EVENT_RUN_RECORDED,
     FIELD_HARNESS,
@@ -36,6 +37,7 @@ from .const import (
     ISSUE_REGRESSED,
     ISSUE_WINDOW_REGRESSED,
 )
+from .harness_issues import HarnessView, build_view
 from .metrics import Snapshot, snapshot
 from .store import RunStore
 
@@ -93,6 +95,11 @@ class TrackerCoordinator(DataUpdateCoordinator[Snapshot]):
     async def _async_update_data(self) -> Snapshot:
         return self._compute()
 
+    @property
+    def harness(self) -> HarnessView:
+        """The harness issues as of the latest report; empty before the first."""
+        return build_view(self._store.issues, self._store.harness_report)
+
     def sync_issue(self) -> None:
         """Make the repair issue match the gate after a load or reload.
 
@@ -140,6 +147,29 @@ class TrackerCoordinator(DataUpdateCoordinator[Snapshot]):
         self._sync_issue(snap, newly=snap.regressed and not was_regressed)
         self._sync_window_issue(snap, newly=snap.window.regressed and not was_window)
         return snap
+
+    async def async_record_harness_report(
+        self, report: dict[str, Any]
+    ) -> dict[str, int]:
+        """Fold a harness report into the issues and tell every entity.
+
+        The entities hang off one coordinator, so the snapshot is set again to
+        reach the harness ones; its figures are unchanged. Callers validate first.
+        """
+        changes = await self._store.async_apply_harness_report(
+            report, dt_util.utcnow().isoformat()
+        )
+        self.async_set_updated_data(self._compute())
+        self.hass.bus.async_fire(
+            EVENT_HARNESS_REPORT,
+            {
+                "entry_id": self.entry_id,
+                "agent": self.agent,
+                FIELD_HARNESS: report[FIELD_HARNESS],
+                **changes,
+            },
+        )
+        return changes
 
     def missing(self, run_keys: set[str], times: set[str]) -> list[str]:
         """The named run keys and recording times that match no stored run."""

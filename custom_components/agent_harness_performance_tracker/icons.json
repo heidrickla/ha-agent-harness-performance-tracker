@@ -16,6 +16,9 @@
       "window_success_rate": { "default": "mdi:chart-timeline-variant" },
       "window_denials_per_100_calls": { "default": "mdi:hand-back-left-off-outline" },
       "recurring_denials": { "default": "mdi:repeat" },
+      "open_harness_issues": { "default": "mdi:clipboard-alert-outline" },
+      "resolved_harness_issues": { "default": "mdi:clipboard-check-outline" },
+      "top_tool_call_trouble": { "default": "mdi:console-line" },
       "last_run": {
         "default": "mdi:flag-outline",
         "state": {
@@ -34,6 +37,7 @@
   },
   "services": {
     "record_run": { "service": "mdi:playlist-plus" },
+    "record_harness_report": { "service": "mdi:clipboard-text-clock-outline" },
     "set_baseline": { "service": "mdi:pin-outline" },
     "remove_runs": { "service": "mdi:playlist-remove" },
     "retag_runs": { "service": "mdi:tag-edit-outline" }

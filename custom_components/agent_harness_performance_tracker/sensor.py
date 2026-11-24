@@ -18,7 +18,11 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 
 from .const import (
+    FIELD_CHAINS,
+    FIELD_CHECK_VERSION,
     FIELD_DURATION,
+    FIELD_FINDING_COUNTS,
+    FIELD_FINDINGS_TOTAL,
     FIELD_HARNESS,
     FIELD_OUTCOME,
     FIELD_RECORDED_AT,
@@ -26,10 +30,13 @@ from .const import (
     FIELD_TASK_ID,
     FIELD_TURNS,
     FIELD_VERIFIED,
+    FIELD_WINDOW,
     OUTCOMES,
+    SHOWN_FAMILIES,
 )
 from .coordinator import TrackerConfigEntry, TrackerCoordinator
 from .entity import TrackerEntity
+from .harness_issues import HarnessView
 from .metrics import Snapshot
 
 # Push-driven: a recorded run updates every entity through the coordinator.
@@ -242,6 +249,79 @@ DESCRIPTIONS: tuple[TrackerSensorDescription, ...] = (
 )
 
 
+@dataclass(frozen=True, kw_only=True)
+class HarnessSensorDescription(SensorEntityDescription):
+    """A sensor over the harness issues and tool-call trouble of the latest report."""
+
+    value: Callable[[HarnessView], StateType]
+    attributes: Callable[[HarnessView], dict[str, Any]]
+
+
+def _report_attrs(view: HarnessView) -> dict[str, Any]:
+    report = view.report or {}
+    return {
+        FIELD_HARNESS: view.version,
+        FIELD_CHECK_VERSION: report.get(FIELD_CHECK_VERSION),
+        "reported_at": report.get("reported_at"),
+    }
+
+
+def _open_issue_attrs(view: HarnessView) -> dict[str, Any]:
+    report = view.report or {}
+    return {
+        **_report_attrs(view),
+        "by_kind": view.open_by_kind(),
+        "reported_total": report.get(FIELD_FINDINGS_TOTAL),
+        "reported_by_kind": report.get(FIELD_FINDING_COUNTS),
+        "without_detail": report.get("unlisted"),
+        "issues": view.shown_open(),
+    }
+
+
+def _resolved_issue_attrs(view: HarnessView) -> dict[str, Any]:
+    return {
+        **_report_attrs(view),
+        "resolved_total": view.resolved_total,
+        "issues": view.shown_resolved(),
+    }
+
+
+def _trouble_attrs(view: HarnessView) -> dict[str, Any]:
+    report = view.report or {}
+    return {
+        **_report_attrs(view),
+        "score": (view.top_family or {}).get("score"),
+        "families": view.shown_families(),
+        "chains": report.get(FIELD_CHAINS, [])[:SHOWN_FAMILIES],
+        "window": report.get(FIELD_WINDOW),
+    }
+
+
+# Unknown, not zero, until a report arrives: no report says nothing about the harness.
+HARNESS_DESCRIPTIONS: tuple[HarnessSensorDescription, ...] = (
+    HarnessSensorDescription(
+        key="open_harness_issues",
+        translation_key="open_harness_issues",
+        state_class=SensorStateClass.MEASUREMENT,
+        value=lambda v: len(v.open) if v.report else None,
+        attributes=_open_issue_attrs,
+    ),
+    HarnessSensorDescription(
+        key="resolved_harness_issues",
+        translation_key="resolved_harness_issues",
+        state_class=SensorStateClass.MEASUREMENT,
+        value=lambda v: len(v.resolved_by_current) if v.report else None,
+        attributes=_resolved_issue_attrs,
+    ),
+    HarnessSensorDescription(
+        key="top_tool_call_trouble",
+        translation_key="top_tool_call_trouble",
+        value=lambda v: v.top_family["family"] if v.top_family else None,
+        attributes=_trouble_attrs,
+    ),
+)
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: TrackerConfigEntry,
@@ -249,6 +329,7 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data.coordinator
     async_add_entities(TrackerSensor(coordinator, d) for d in DESCRIPTIONS)
+    async_add_entities(HarnessSensor(coordinator, d) for d in HARNESS_DESCRIPTIONS)
 
 
 class TrackerSensor(TrackerEntity, SensorEntity):
@@ -271,3 +352,27 @@ class TrackerSensor(TrackerEntity, SensorEntity):
         if self.entity_description.attributes is None:
             return None
         return self.entity_description.attributes(self.coordinator.data)
+
+
+class HarnessSensor(TrackerEntity, SensorEntity):
+    """What the latest harness report says, beside the pass rates."""
+
+    entity_description: HarnessSensorDescription
+    # The lists change with every report and are large; the history keeps the state.
+    _unrecorded_attributes = frozenset({"issues", "families", "chains", "window"})
+
+    def __init__(
+        self, coordinator: TrackerCoordinator, description: HarnessSensorDescription
+    ) -> None:
+        super().__init__(coordinator, description.key)
+        self.entity_description = description
+
+    @property
+    @override
+    def native_value(self) -> StateType:
+        return self.entity_description.value(self.coordinator.harness)
+
+    @property
+    @override
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return self.entity_description.attributes(self.coordinator.harness)

@@ -1,4 +1,4 @@
-"""Actions: record a run, pin a baseline, remove named runs, retag named runs.
+"""Actions: record a run or a harness report, pin a baseline, remove or retag runs.
 
 Registered at component setup, not per entry, so an automation calling one
 while the entry is unloaded gets a translated refusal; an unregistered action
@@ -31,16 +31,20 @@ from .const import (
     FIELD_HARNESS,
     MAX_REMOVE,
     MAX_RETAG,
+    SERVICE_RECORD_HARNESS_REPORT,
     SERVICE_RECORD_RUN,
     SERVICE_REMOVE_RUNS,
     SERVICE_RETAG_RUNS,
     SERVICE_SET_BASELINE,
 )
 from .coordinator import TrackerConfigEntry
-from .schema import RUN_FIELDS, TEXT
+from .schema import REPORT_FIELDS, RUN_FIELDS, TEXT
 
 RECORD_SCHEMA = vol.Schema(
     {vol.Required(ATTR_CONFIG_ENTRY_ID): cv.string, **RUN_FIELDS}
+)
+REPORT_SCHEMA = vol.Schema(
+    {vol.Required(ATTR_CONFIG_ENTRY_ID): cv.string, **REPORT_FIELDS}
 )
 BASELINE_SCHEMA = vol.Schema(
     {
@@ -100,6 +104,20 @@ async def _record_run(call: ServiceCall) -> ServiceResponse:
         "pass_rate": current.pass_rate if current else None,
         "regressed": snap.regressed,
         "regressed_tasks": list(snap.regressed_tasks),
+    }
+
+
+async def _record_harness_report(call: ServiceCall) -> ServiceResponse:
+    entry = _entry(call.hass, call.data[ATTR_CONFIG_ENTRY_ID])
+    report = {k: v for k, v in call.data.items() if k != ATTR_CONFIG_ENTRY_ID}
+    coordinator = entry.runtime_data.coordinator
+    changes = await coordinator.async_record_harness_report(report)
+    view = coordinator.harness
+    return {
+        FIELD_HARNESS: report[FIELD_HARNESS],
+        **changes,
+        "open": len(view.open),
+        "resolved_by_version": len(view.resolved_by_current),
     }
 
 
@@ -184,6 +202,13 @@ def async_setup_services(hass: HomeAssistant) -> None:
         SERVICE_RECORD_RUN,
         _record_run,
         schema=RECORD_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_RECORD_HARNESS_REPORT,
+        _record_harness_report,
+        schema=REPORT_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )
     hass.services.async_register(

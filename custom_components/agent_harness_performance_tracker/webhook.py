@@ -6,7 +6,8 @@ the URL is treated as a secret: it is shown once when the entry is created and
 never stored in an entity attribute.
 
 GET answers the settings the reporter needs: the agent program, how to pick the
-harness files, and the version label. POST records a run.
+harness files, and the version label. POST records a run, or a harness report when
+the body says `"kind": "harness_report"`.
 """
 
 from __future__ import annotations
@@ -29,14 +30,17 @@ from .const import (
     CONF_VERSION_LABEL,
     CONF_WEBHOOK_ID,
     DOMAIN,
+    FIELD_HARNESS,
+    FIELD_KIND,
     FINGERPRINT_SCHEMA,
+    KIND_HARNESS_REPORT,
     SELECTION_AUTOMATIC,
     SELECTION_MANUAL,
 )
-from .coordinator import TrackerConfigEntry
+from .coordinator import TrackerConfigEntry, TrackerCoordinator
 from .metrics import Snapshot
 from .programs import PROGRAM_OTHER, is_automatic
-from .schema import validate_run
+from .schema import validate_report, validate_run
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -77,14 +81,16 @@ async def _handle(
         return web.json_response(
             {"error": "body must be an object"}, status=HTTPStatus.BAD_REQUEST
         )
+    coordinator = entry.runtime_data.coordinator
     try:
+        if payload.get(FIELD_KIND) == KIND_HARNESS_REPORT:
+            return await _record_report(coordinator, payload)
         run = validate_run(payload)
     except vol.Invalid as err:
         return web.json_response(
             {"error": str(err), "field": ".".join(str(p) for p in err.path)},
             status=HTTPStatus.BAD_REQUEST,
         )
-    coordinator = entry.runtime_data.coordinator
     if coordinator.is_duplicate(run):
         # Answered as a success so the reporter drops its copy instead of retrying.
         return web.json_response(
@@ -107,6 +113,25 @@ async def _handle(
             "model_changed": snap.model_changed,
             "regressed": snap.regressed,
             "window": _window_reply(snap),
+        }
+    )
+
+
+async def _record_report(
+    coordinator: TrackerCoordinator, payload: dict[str, Any]
+) -> web.Response:
+    """Validate and record a harness report; raises vol.Invalid for the caller."""
+    report = validate_report({k: v for k, v in payload.items() if k != FIELD_KIND})
+    changes = await coordinator.async_record_harness_report(report)
+    view = coordinator.harness
+    return web.json_response(
+        {
+            "recorded": True,
+            "kind": KIND_HARNESS_REPORT,
+            FIELD_HARNESS: report[FIELD_HARNESS],
+            **changes,
+            "open": len(view.open),
+            "resolved_by_version": len(view.resolved_by_current),
         }
     )
 
