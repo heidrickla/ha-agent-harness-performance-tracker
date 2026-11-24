@@ -1596,7 +1596,7 @@ def ends_asking(text: str) -> bool:
 ADVICE = (
     "harness-ledger: that {outcome} verdict sat on a reply ending in a question; a "
     "question about the span's own unfinished work carries no verdict, and the span "
-    "stays open until the work lands (AGENTS.md)"
+    "stays open until the work lands (records/rules-work.md)"
 )
 ADVICE_LOG = "advice.log"
 
@@ -1943,17 +1943,34 @@ def denial_class(block: dict) -> str | None:
     if text.startswith("Permission for this action was denied"):
         m = re.search(r"Reason: \[([^\]\n]{1,60})\]", text)
         return f"classifier:{m.group(1)}" if m else "classifier:unexplained"
-    if text.startswith("PreToolUse:") and "BLOCKED --" in text.split("\n", 1)[0]:
+    head = text.split("\n", 1)[0]
+    # hooks and plugins have refused as `Policy: <name>/<rule>` since 2026-11-14;
+    # the class is the rule
+    policy = re.search(r"Policy: ([\w.-]{1,60}/[\w.-]{1,60})", text[:400])
+    if text.startswith("PreToolUse:") and (
+        (policy and "Policy:" in head) or "BLOCKED --" in head
+    ):
+        if policy and "Policy:" in head:
+            return f"hook:{policy.group(1)}"
         m = re.search(r"claude-hooks/([\w.-]{1,60}?)\.py", text)
         return f"hook:{m.group(1)}" if m else "hook:unnamed"
     if text.startswith("The user doesn't want to proceed with this tool use"):
         return "person"
-    # A plugin's tool check (harness-guard) is worded like a permission rule's refusal.
-    m = re.match(r"Permission to use \w+ denied by plugin ([\w.-]{1,60})", text)
+    # A plugin's tool check is worded like a permission rule's refusal;
+    # co-signers follow the first plugin.
+    m = re.match(r"Permission to use \w+ denied by plugins? ([\w.-]{1,60})", text)
     if m:
-        return f"plugin:{m.group(1)}"
-    if text.startswith("Permission to use") and "denied" in text[:200]:
+        return f"plugin:{policy.group(1)}" if policy else f"plugin:{m.group(1)}"
+    if re.match(r"Permission to use \w+ with command ", text) or (
+        text.startswith("Permission to use") and "denied" in text[:200]
+    ):
         return "settings"
+    if text.startswith("The server-side auto mode classifier gave no verdict"):
+        return (
+            "no-verdict:hook-changed"
+            if "a hook changed this call's input" in text[:300]
+            else "no-verdict:transient"
+        )
     return None
 
 
@@ -3012,7 +3029,9 @@ def _open_work(program: str, current_state_path: str | None) -> str | None:
 # Each RCA tags its miss `Gap: context` (the brief lacked what was needed: fix the
 # brief) or `Gap: judgment` (the context was there: add a check), after openrig's
 # wave review; the counts say which kind of fix the harness needs more of.
-MISS_RECORD: str | None = os.environ.get("HARNESS_LEDGER_MISSES") or None
+MISS_RECORD = os.environ.get("HARNESS_LEDGER_MISSES") or (
+    "D:/PersonalProjects/ha-management/records/practice-harness.md"
+)
 MISS_DAYS = 30
 _MISS_DATE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
 _MISS_GAP = re.compile(r"^- Gap: (context|judgment|unknown)\b")
@@ -3020,11 +3039,8 @@ _MISS_GAP = re.compile(r"^- Gap: (context|judgment|unknown)\b")
 
 def miss_gaps(path: str | None = None, today: datetime | None = None) -> str | None:
     """Gap tags under RCA headings dated in the last MISS_DAYS days."""
-    record = path or MISS_RECORD
-    if not record:
-        return None
     try:
-        with open(record, encoding="utf-8", errors="replace") as fh:
+        with open(path or MISS_RECORD, encoding="utf-8", errors="replace") as fh:
             lines = fh.read().splitlines()
     except OSError:
         return None
@@ -4150,6 +4166,44 @@ def _selftest() -> int:
             )
             == "settings",
         ),
+        (
+            "every refusal form since 2026-11-14 is classed by its rule",
+            [
+                denial_class({"is_error": True, "content": c})
+                for c in (
+                    "Permission to use Bash denied by plugins harness-guard, "
+                    "cc-plugin-privacy: Policy: harness-guard/build-concurrency\n"
+                    "Protection: Preserve host memory and responsiveness.",
+                    "Permission to use Bash denied by plugins harness-guard, "
+                    "cc-plugin-privacy: harness-guard: "
+                    "a sleep-polling loop is refused.",
+                    "PreToolUse:Bash hook error: Policy: chain-guard/test-status "
+                    "(tools/claude-hooks/chain-guard.py)\nProtection: "
+                    "A failing test or lint runner must prevent publication.",
+                    "Permission to use Bash with command "
+                    "S=/c/Users/lewis/AppData/Local/Temp/claude/x && "
+                    + 'rm -rf "$S/y" ' * 30
+                    + "has been denied.",
+                    "The server-side auto mode classifier gave no verdict for Bash: "
+                    "a hook changed this call's "
+                    "input after auto mode reviewed it, so the review does not cover "
+                    "what would run.",
+                    "The server-side auto mode classifier gave no verdict (error), "
+                    "so auto mode cannot determine "
+                    "the safety of Bash.",
+                    "PreToolUse:Bash hook error: Traceback (most recent call last):",
+                )
+            ]
+            == [
+                "plugin:harness-guard/build-concurrency",
+                "plugin:harness-guard",
+                "hook:chain-guard/test-status",
+                "settings",
+                "no-verdict:hook-changed",
+                "no-verdict:transient",
+                None,
+            ],
+        ),
         ("two human prompts", figures["human_prompts"] == 2),
         ("first prompt kept", figures["first_prompt"] == "Build it"),
         (
@@ -4395,11 +4449,11 @@ def _selftest() -> int:
         "client": "claude_code",
         "turns": 1,
         "human_prompts": 1,
-        "cwd": "C:/work/project",
+        "cwd": "D:/PersonalProjects/ha-management",
         "at": "2026-10-17T13:05:00-05:00",
     }
-    voice_win = r"C:\work\project\.claude\worktrees\voice-live_u1_x"
-    voice_posix = "/c/work/project/.claude/worktrees/Voice-probe"
+    voice_win = r"D:\PersonalProjects\ha-management\.claude\worktrees\voice-live_u1_x"
+    voice_posix = "/d/PersonalProjects/ha-management/.claude/worktrees/Voice-probe"
     made = [
         fake_session("ow-open", [turn, turn]),
         fake_session("ow-closed", [turn, turn], start=2),
@@ -4422,7 +4476,7 @@ def _selftest() -> int:
             "open work counts idle Claude Code sessions with turns and no verdict",
             unseen
             == "open work: 1 Claude Code session idle over 6 h hold 2 turns with no "
-            "verdict, which the tracker has not seen (newest: project, "
+            "verdict, which the tracker has not seen (newest: ha-management, "
             "2026-10-17 13:05)",
         )
     )
@@ -4507,14 +4561,6 @@ def _selftest() -> int:
             "future date and fenced lines do not, and undecodable bytes are read",
             miss_gaps(edge, today)
             == "misses in 30 days: 2 context (fix the brief), 1 judgment (add a check)",
-        )
-    )
-    MISS_RECORD = None
-    checks.append(
-        (
-            "with HARNESS_LEDGER_MISSES unset no record is read",
-            miss_gaps(today=today) is None
-            and "misses" not in (loop_line("claude_code") or ""),
         )
     )
     MISS_RECORD = record
