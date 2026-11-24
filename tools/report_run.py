@@ -4815,7 +4815,10 @@ def _selftest() -> int:
             and "misses" not in (loop_line("claude_code") or ""),
         )
     )
-    MISS_RECORD = record
+    # dated today, so the 30-day window holds it whenever the selftest runs
+    MISS_RECORD = os.path.join(tmp, "practice-today.md")
+    with open(MISS_RECORD, "w", encoding="utf-8") as fh:
+        fh.write(f"## RCA {datetime.now().date().isoformat()}\n- Gap: context\n")
     checks.append(
         (
             "the session-start line carries the miss tags",
