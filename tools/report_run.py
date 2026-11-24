@@ -3088,7 +3088,9 @@ def miss_gaps(path: str | None = None, today: datetime | None = None) -> str | N
 
 
 def loop_line(
-    program: str = "claude_code", current_state_path: str | None = None
+    program: str = "claude_code",
+    current_state_path: str | None = None,
+    today: datetime | None = None,
 ) -> str | None:
     """The window gate, the recurring denial classes, the open work and the miss
     tags, from the tracker's last answer, the local ledgers and the RCA record. A
@@ -3096,7 +3098,7 @@ def loop_line(
     answer = _read_json(reply_path(program), {})
     w = answer.get("window") or {}
     unseen = open_work(program, current_state_path)
-    misses = miss_gaps() if program == "claude_code" else None
+    misses = miss_gaps(today=today) if program == "claude_code" else None
     if not w.get("runs"):
         extra = "; ".join(p for p in (unseen, misses) if p)
         return f"harness loop: {extra}" if extra else None
@@ -4099,9 +4101,9 @@ def harness_report(
     if not 200 <= status < 300:
         return f"harness report: {status} {body.strip()[:200]}", 1
     os.makedirs(STATE_DIR, exist_ok=True)
-    stamp = datetime.now().astimezone().isoformat(timespec="seconds")
+    # the marker's modified time records when it was sent
     with open(marker, "w", encoding="utf-8") as fh:
-        json.dump({"version": version, "sent": stamp}, fh)
+        json.dump({"version": version}, fh)
     return (
         f"harness report: {report['findings_total']} findings and "
         f"{len(report['families'])} families sent for {version[:19]}",
@@ -4815,15 +4817,13 @@ def _selftest() -> int:
             and "misses" not in (loop_line("claude_code") or ""),
         )
     )
-    # dated today, so the 30-day window holds it whenever the selftest runs
-    MISS_RECORD = os.path.join(tmp, "practice-today.md")
-    with open(MISS_RECORD, "w", encoding="utf-8") as fh:
-        fh.write(f"## RCA {datetime.now().date().isoformat()}\n- Gap: context\n")
+    # the line is read at the selftest's fixed date, so the record's window holds
+    MISS_RECORD = record
     checks.append(
         (
             "the session-start line carries the miss tags",
-            "misses in 30 days:" in (loop_line("claude_code") or "")
-            and "misses" not in (loop_line("codex") or ""),
+            "misses in 30 days:" in (loop_line("claude_code", today=today) or "")
+            and "misses" not in (loop_line("codex", today=today) or ""),
         )
     )
     MISS_RECORD = os.path.join(tmp, "no-such-record.md")
