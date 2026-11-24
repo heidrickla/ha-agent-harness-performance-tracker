@@ -30,6 +30,8 @@ key once.
 CONFIG: ~/.config/ha-harness-tracker.json (0600), written by --setup:
     {"agents": {"claude_code": {"webhook_url": "...", "insecure": false}}}
 The 0.3 layout (top-level webhook_url, harness, label) is still read.
+Optional "miss_record": the RCA record whose gap tags the session-start line counts
+(HARNESS_LEDGER_MISSES overrides it).
 HARNESS_LEDGER_CONFIG and HARNESS_LEDGER_STATE override the two paths.
 """
 
@@ -3029,7 +3031,13 @@ def _open_work(program: str, current_state_path: str | None) -> str | None:
 # Each RCA tags its miss `Gap: context` (the brief lacked what was needed: fix the
 # brief) or `Gap: judgment` (the context was there: add a check), after openrig's
 # wave review; the counts say which kind of fix the harness needs more of.
-MISS_RECORD: str | None = os.environ.get("HARNESS_LEDGER_MISSES") or None
+# The record comes from HARNESS_LEDGER_MISSES, else the config's `miss_record`; none
+# is read when both are unset, so the public copy names no estate path.
+MISS_RECORD: str | None = (
+    os.environ.get("HARNESS_LEDGER_MISSES")
+    or _read_json(CONFIG, {}).get("miss_record")
+    or None
+)
 MISS_DAYS = 30
 _MISS_DATE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
 _MISS_GAP = re.compile(r"^- Gap: (context|judgment|unknown)\b")

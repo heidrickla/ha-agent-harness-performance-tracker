@@ -627,16 +627,26 @@ def test_a_hook_run_reads_the_payload_with_or_without_a_client_flag(tmp_path, fl
     assert "--outcome" not in res.stderr
 
 
-def test_the_miss_record_comes_only_from_the_environment(tmp_path, monkeypatch):
+def test_the_miss_record_comes_from_the_environment_or_the_config(
+    tmp_path, monkeypatch
+):
     monkeypatch.delenv("HARNESS_LEDGER_MISSES", raising=False)
+    config = tmp_path / "config.json"
+    config.write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("HARNESS_LEDGER_CONFIG", str(config))
     fresh = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(fresh)
     assert fresh.MISS_RECORD is None
     assert fresh.miss_gaps() is None
 
     record = write(str(tmp_path / "misses.md"), "## RCA 2026-10-20\n- Gap: context\n")
-    monkeypatch.setenv("HARNESS_LEDGER_MISSES", record)
+    config.write_text(json.dumps({"miss_record": record}), encoding="utf-8")
     fresh = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(fresh)
     assert record == fresh.MISS_RECORD
     assert "1 context" in (fresh.miss_gaps(today=rr.datetime(2026, 10, 22)) or "")
+
+    monkeypatch.setenv("HARNESS_LEDGER_MISSES", str(tmp_path / "other.md"))
+    fresh = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fresh)
+    assert str(tmp_path / "other.md") == fresh.MISS_RECORD
