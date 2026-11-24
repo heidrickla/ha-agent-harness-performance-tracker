@@ -29,8 +29,7 @@ rr = importlib.util.module_from_spec(spec)
 sys.modules["report_run_harness"] = rr
 spec.loader.exec_module(rr)
 
-# The Codex hook flow's fixtures: a home with a project, a rollout, a file writer.
-home = base_tests.home
+# The Codex hook flow's rollout and file writer.
 rollout_lines = base_tests.rollout_lines
 write = base_tests.write
 
@@ -119,6 +118,21 @@ def calls(exe):
         return []
     with open(log, encoding="utf-8") as fh:
         return [json.loads(line) for line in fh]
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    """A home directory with a git project, for this module's copy of the reporter."""
+    h = tmp_path / "home"
+    (h / "proj" / ".git").mkdir(parents=True)
+    monkeypatch.setattr(rr, "HOME", str(h))
+    monkeypatch.setenv("HOME", str(h))
+    monkeypatch.setenv("USERPROFILE", str(h))
+    monkeypatch.setattr(rr, "STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setattr(rr, "CONFIG", str(tmp_path / "config.json"))
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    return h
 
 
 class Posted(list):

@@ -251,18 +251,12 @@ def test_the_view_before_any_report_is_empty():
 def test_the_view_ranks_open_issues_by_kind_and_cuts_the_text():
     issues: dict = {}
     long = "x" * 400
-    hi.apply_report(
-        issues,
-        report(
-            "v1",
-            [
-                finding(kind="size", a=side("budget", 0, "12 KB"), b=None),
-                finding(kind="contradiction", a=side(text=long)),
-            ],
-        ),
-        T1,
-    )
-    view = hi.build_view(issues, report("v1", []))
+    size = finding(kind="size", a=side("budget", 0, "12 KB"), b=None)
+    clash = finding(kind="contradiction", a=side(text=long))
+    # The size is the older issue, so only the kind can put the contradiction first.
+    hi.apply_report(issues, report("v1", [size]), T1)
+    hi.apply_report(issues, report("v2", [size, clash]), T2)
+    view = hi.build_view(issues, report("v2", []))
     assert [i["kind"] for i in view.open] == ["contradiction", "size"]
     shown = view.shown_open()
     assert len(shown[0]["a"]["text"]) == const.SHOWN_TEXT
