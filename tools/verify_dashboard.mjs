@@ -1,0 +1,113 @@
+// Exercise the real panel with replies built by the Python dashboard arithmetic.
+import { createRequire } from 'node:module';
+import { readFileSync, mkdirSync } from 'node:fs';
+import { dirname, resolve, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+import http from 'node:http';
+
+const args = process.argv.slice(2);
+if (args.includes('--help')) {
+  console.log('node tools/verify_dashboard.mjs --python PATH --playwright PACKAGE_PATH [--browser PATH] [--screenshots DIR]');
+  process.exit(0);
+}
+const option = (name, fallback) => {
+  const i = args.indexOf(name);
+  return i < 0 ? fallback : args[i + 1];
+};
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const python = option('--python', join(root, '.venv/bin/python'));
+const pw = option('--playwright', 'playwright');
+const browserPath = option('--browser', '/usr/bin/google-chrome');
+const output = option('--screenshots', join(root, '.ui-verification'));
+mkdirSync(output, { recursive: true });
+const data = Object.fromEntries(['all', '30d', '90d'].map((range) => [
+  range, JSON.parse(execFileSync(python, [join(root, 'tools/dashboard_fixture.py'), '--range', range], { encoding: 'utf8' }))
+]));
+const moduleText = readFileSync(join(root, 'custom_components/agent_harness_performance_tracker/frontend/harness-performance-panel.js'));
+const server = http.createServer((req, res) => {
+  res.setHeader('Content-Type', req.url === '/panel.js' ? 'text/javascript' : 'text/html');
+  res.end(req.url === '/panel.js' ? moduleText : '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{margin:0}body>p{margin:0;padding:8px;background:#222;color:#eee;font:14px system-ui}</style><p>Controlled verification fixture</p><script type="module" src="/panel.js"></script>');
+});
+await new Promise((done) => server.listen(0, '127.0.0.1', done));
+const origin = 'http://127.0.0.1:' + server.address().port;
+const { chromium } = createRequire(import.meta.url)(pw);
+let browser;
+let count = 0;
+const check = (value, label) => {
+  if (!value) throw new Error(label);
+  console.log('PASS ' + label);
+  count += 1;
+};
+try {
+  browser = await chromium.launch({ executablePath: browserPath, args: ['--no-sandbox'] });
+  for (const width of [1280, 390]) {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 600 });
+    const page = await context.newPage();
+    const errors = [];
+    const unexpected = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('request', (req) => { if (!req.url().startsWith(origin)) unexpected.push(req.url()); });
+    await page.addInitScript(() => {
+      window._polls = new Map();
+      window._cleared = [];
+      const schedule = window.setInterval;
+      const clear = window.clearInterval;
+      window.setInterval = (fn, ms) => {
+        if (ms !== 60000) return schedule(fn, ms);
+        const id = 9000 + window._polls.size;
+        window._polls.set(id, fn);
+        return id;
+      };
+      window.clearInterval = (id) => { window._cleared.push(id); clear(id); };
+    });
+    await page.goto(origin);
+    await page.evaluate(async ({ data, narrow }) => {
+      await customElements.whenDefined('agent-harness-performance-panel');
+      const panel = document.createElement('agent-harness-performance-panel');
+      window.panel = panel;
+      window._calls = 0;
+      panel.narrow = narrow;
+      panel.hass = {
+        callApi: async (_method, path) => {
+          window._calls += 1;
+          const range = new URL(path, location.origin).searchParams.get('range');
+          return structuredClone(data[range]);
+        }
+      };
+      document.body.append(panel);
+    }, { data, narrow: width < 600 });
+    await page.waitForFunction(() => panel.shadowRoot.querySelectorAll('.card').length >= 8);
+    check(errors.length === 0, width + ': real API-shaped payload renders');
+    check(await page.evaluate(() => [...panel.shadowRoot.querySelectorAll('svg text')].every((text) => getComputedStyle(text).fill === getComputedStyle(panel.shadowRoot.querySelector('.wrap')).getPropertyValue('--muted').trim() || getComputedStyle(text).fill !== 'rgb(0, 0, 0)')), width + ': dark chart labels stay readable');
+    check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && panel.scrollWidth <= panel.clientWidth + 1), width + ': no horizontal overflow');
+    check(await page.evaluate(() => panel.shadowRoot.querySelectorAll('svg[aria-label]').length >= 8), width + ': graphical metrics present');
+    check(await page.evaluate(() => [...panel.shadowRoot.querySelectorAll('circle[aria-label]')].some((x) => x.getAttribute('aria-label').includes('<b>literal</b>')) && !panel.shadowRoot.querySelector('b > b')), width + ': version labels remain text');
+    await page.evaluate(() => panel.shadowRoot.querySelector('.plot').focus());
+    await page.keyboard.press('ArrowRight');
+    check(await page.evaluate(() => !panel.shadowRoot.querySelector('.tip').hidden), width + ': keyboard graph details');
+    await page.keyboard.press('Escape');
+    check(await page.evaluate(() => panel.shadowRoot.querySelector('.tip').hidden), width + ': keyboard dismiss');
+    await page.screenshot({ path: join(output, String(width) + '-dark.png'), fullPage: true });
+    await page.evaluate(() => panel._toggleTheme());
+    check(await page.evaluate(() => panel.shadowRoot.querySelector('.wrap').dataset.theme === 'light'), width + ': light theme');
+    await page.screenshot({ path: join(output, String(width) + '-light.png'), fullPage: true });
+    await page.evaluate(() => [...panel.shadowRoot.querySelectorAll('button')].find((x) => x.textContent.startsWith('30 days')).click());
+    await page.waitForFunction(() => panel._data.range === '30d' && !panel._loading);
+    check(await page.evaluate(() => panel._data.range === '30d'), width + ': range uses API');
+    await page.evaluate(() => [...panel.shadowRoot.querySelectorAll('button')].find((x) => x.textContent.startsWith('Codex')).click());
+    check(await page.evaluate(() => panel.shadowRoot.querySelector('.tiles').textContent.includes('Not reported')), width + ': unreported issues stay unknown');
+    const before = await page.evaluate(() => window._calls);
+    await page.evaluate(async () => { window._polls.values().next().value(); await new Promise((r) => setTimeout(r, 0)); });
+    check(await page.evaluate(() => window._calls) > before, width + ': visible-page refresh');
+    const after = await page.evaluate(() => window._calls);
+    await page.evaluate(() => { panel.remove(); window._polls.values().next().value(); });
+    check(await page.evaluate((after) => window._calls === after && window._cleared.length > 0, after), width + ': disconnect stops refresh');
+    check(errors.length === 0 && unexpected.length === 0, width + ': no page errors or remote requests');
+    await context.close();
+  }
+  console.log(String(count) + ' browser checks passed');
+} finally {
+  if (browser) await browser.close();
+  server.close();
+}

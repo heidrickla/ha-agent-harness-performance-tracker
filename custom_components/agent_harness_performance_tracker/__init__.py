@@ -15,7 +15,7 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from . import services, webhook
+from . import panel, services, views, webhook
 from .const import CONF_AGENT_PROGRAM, CONF_RETENTION, DEFAULT_RETENTION, DOMAIN
 from .coordinator import TrackerConfigEntry, TrackerCoordinator, TrackerData
 from .programs import PROGRAM_OTHER
@@ -29,8 +29,11 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the actions here so they exist while an entry is unloaded."""
+    """Register the actions, the dashboard data and the panel files here, once, so
+    they exist while an entry is unloaded."""
     services.async_setup_services(hass)
+    views.async_setup(hass)
+    await panel.async_setup_static(hass)
     return True
 
 
@@ -77,6 +80,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackerConfigEntry) -> b
         ) from err
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await panel.async_register(hass)
     # Options are read at setup; the options flow is OptionsFlowWithReload,
     # so saving them reloads the entry and the gate is re-run with the new
     # thresholds. Home Assistant refuses an update listener alongside that.
@@ -85,7 +89,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackerConfigEntry) -> b
 
 async def async_unload_entry(hass: HomeAssistant, entry: TrackerConfigEntry) -> bool:
     webhook.async_unregister(hass, entry)
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        return False
+    # The one panel lists every loaded agent, so it goes with the last of them.
+    if not hass.config_entries.async_loaded_entries(DOMAIN):
+        panel.async_remove(hass)
+    return True
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: TrackerConfigEntry) -> None:

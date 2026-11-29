@@ -7,7 +7,7 @@ from typing import Final
 DOMAIN: Final = "agent_harness_performance_tracker"
 NAME: Final = "Agent Harness Performance Tracker"
 MANUFACTURER: Final = "Lewis Heidrick"
-VERSION: Final = "0.7.2"
+VERSION: Final = "0.8.0"
 # The reporter at the tag of this release, linked from the setup and Configure screens.
 REPORTER_URL: Final = (
     "https://raw.githubusercontent.com/heidrickla/ha-agent-harness-performance-tracker/"
@@ -148,3 +148,13 @@ EVENT_REGRESSION: Final = f"{DOMAIN}_regression"
 
 ISSUE_REGRESSED: Final = "harness_regressed"
 ISSUE_WINDOW_REGRESSED: Final = "window_regressed"
+
+# The sidebar panel and the read-only data it draws from. One panel lists every
+# loaded agent; the page and the files it loads are for administrators.
+PANEL_URL: Final = "harness-performance"
+PANEL_ELEMENT: Final = "agent-harness-performance-panel"
+PANEL_ICON: Final = "mdi:chart-line"
+PANEL_TITLE: Final = "Harness Performance"
+PANEL_MODULE: Final = "harness-performance-panel.js"
+STATIC_URL: Final = f"/{DOMAIN}_static"
+DASHBOARD_URL: Final = f"/api/{DOMAIN}/dashboard"

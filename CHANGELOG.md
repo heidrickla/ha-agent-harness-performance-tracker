@@ -2,10 +2,11 @@
 
 Newest first, in the style of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.8.0] - 2026-11-29
 
 ### Added
 
+- An administrator-only Harness Performance sidebar dashboard, with the GitHub Inbox dark and light themes. Weekly and rolling four-week history use run-weighted pass rates. Graphs show outcomes, run volume, harness versions, verified results, denials, models and reported effort and cost, with agent and date-range filters, touch and keyboard details, and automatic refresh while visible. Missing measurements remain unknown and the dashboard never writes tracker data or changes regression gates.
 - Harness issues. The reporter's `--harness-report` runs `agentsafe-harness check` and `candidates --days 7` and posts both with the harness version, once per version; a missing tool or a failed command is one line and no error. The webhook (a body with `"kind": "harness_report"`) and the `record_harness_report` action keep one issue per finding under an id made from its kind, both files and both wordings, never a line number. An issue records the version that first showed it and the last that did; the first later version whose report no longer holds it resolves it, and a finding that comes back reopens it. Issues share the run log's retention.
 - Three sensors on the agent's device: open harness issues (the top ten as attributes), harness issues resolved by the latest report's version, and the top tool-call trouble family (the ranked families, chains and window as attributes), with a harness report event, translations, icons and diagnostics that redact the quoted rule text.
 
