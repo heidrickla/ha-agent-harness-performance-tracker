@@ -61,7 +61,7 @@ def main() -> None:
                         "tool_calls": 10 + index,
                         "denials": index % 3,
                         "denial_classes": {"settings": index % 3},
-                        "duration_s": 60 + week * 4,
+                        "duration_s": 600 + week * 40,
                         "input_tokens": 1000 + week * 100,
                         "output_tokens": 300,
                         "cost_usd": 0.02,

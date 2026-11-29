@@ -233,7 +233,7 @@ function axes(svg, w, H, m, yMax, fmt, weeks, xAt) {
 function lineChart(host, o) {
   const box = h("div");
   fit(host, box, (w) => {
-    const H = o.h || (w < 480 ? 190 : 230), m = { l: 44, r: 22, t: 12, b: 26 };
+    const H = o.h || (w < 480 ? 190 : 230), m = { l: o.yWidth || 44, r: 22, t: 12, b: 26 };
     const n = o.weeks.length, yMax = o.yMax;
     const xAt = (i) => (n === 1 ? (m.l + w - m.r) / 2 : m.l + ((w - m.l - m.r) * i) / (n - 1));
     const yAt = (v) => m.t + (H - m.t - m.b) * (1 - Math.min(v, yMax) / yMax);
@@ -658,7 +658,7 @@ class AgentHarnessPerformancePanel extends HTMLElement {
     const tile = h("div", { class: "eff" }, h("div", { class: "k", text: label }),
       rows.map((r) => h("div", { class: "row" }, h("i", { class: "dot", style: `background:${colorOf(r.k)}` }),
         h("span", { class: "n small muted", text: r.a.name }), h("span", { class: "v", text: r.v === null ? "Not recorded" : fmt(r.v) }), h("span", { class: "c", text: covText(r.a, cov) }))));
-    if (any) tile.appendChild(lineChart(this, { h: 130, title: `${label} each week`, weeks, series: ser, yMax: max, yFmt: (v) => fmt(v), tipText: (se, i) => (num(se.values[i]) === null ? "not recorded" : fmt(se.values[i])) }));
+    if (any) tile.appendChild(lineChart(this, { h: 130, yWidth: 68, title: `${label} each week`, weeks, series: ser, yMax: max, yFmt: (v) => fmt(v), tipText: (se, i) => (num(se.values[i]) === null ? "not recorded" : fmt(se.values[i])) }));
     return tile;
   }
 }

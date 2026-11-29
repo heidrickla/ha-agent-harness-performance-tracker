@@ -79,6 +79,7 @@ try {
     }, { data, narrow: width < 600 });
     await page.waitForFunction(() => panel.shadowRoot.querySelectorAll('.card').length >= 8);
     check(errors.length === 0, width + ': real API-shaped payload renders');
+    check(await page.evaluate(() => [...panel.shadowRoot.querySelectorAll('.eff svg .grid text')].every((text) => text.getBBox().x >= 0)), width + ': effort axis labels fit inside their charts');
     check(await page.evaluate(() => [...panel.shadowRoot.querySelectorAll('svg text')].every((text) => getComputedStyle(text).fill === getComputedStyle(panel.shadowRoot.querySelector('.wrap')).getPropertyValue('--muted').trim() || getComputedStyle(text).fill !== 'rgb(0, 0, 0)')), width + ': dark chart labels stay readable');
     check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && panel.scrollWidth <= panel.clientWidth + 1), width + ': no horizontal overflow');
     check(await page.evaluate(() => panel.shadowRoot.querySelectorAll('svg[aria-label]').length >= 8), width + ': graphical metrics present');
