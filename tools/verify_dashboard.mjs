@@ -5,6 +5,7 @@ import { dirname, resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import http from 'node:http';
+import { createHash } from 'node:crypto';
 
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
@@ -25,7 +26,17 @@ const data = Object.fromEntries(['all', '30d', '90d'].map((range) => [
   range, JSON.parse(execFileSync(python, [join(root, 'tools/dashboard_fixture.py'), '--range', range], { encoding: 'utf8' }))
 ]));
 const moduleText = readFileSync(join(root, 'custom_components/agent_harness_performance_tracker/frontend/harness-performance-panel.js'));
+// Pinned shared theme: airgap-theme 1.2.1, commit 80d7ebfdbbeb918060a11d268ed9bd4d5eb8482c.
+const themeRoot = join(root, 'custom_components/agent_harness_performance_tracker/frontend/airgap-theme');
+for (const [name, expected] of Object.entries({
+  'theme.css': 'dca3aec14fcd16f26b7366db54b04329eed744d4d89d0b1856a305ac4b02c68d',
+  'theme.js': 'cc23886ccc180713de1cf654253f131fdfe05936e0de5183baa19b5dd6b3a036'
+})) {
+  if (createHash('sha256').update(readFileSync(join(themeRoot, name))).digest('hex') !== expected) throw new Error('Shared theme drift: ' + name);
+}
+const themeCss = readFileSync(join(themeRoot, 'theme.css'));
 const server = http.createServer((req, res) => {
+  if (req.url === '/airgap-theme/theme.css') { res.setHeader('Content-Type', 'text/css'); res.end(themeCss); return; }
   res.setHeader('Content-Type', req.url === '/panel.js' ? 'text/javascript' : 'text/html');
   res.end(req.url === '/panel.js' ? moduleText : '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{margin:0}body>p{margin:0;padding:8px;background:#222;color:#eee;font:14px system-ui}</style><p>Controlled verification fixture</p><script type="module" src="/panel.js"></script>');
 });
@@ -79,11 +90,19 @@ try {
     }, { data, narrow: width < 600 });
     await page.waitForFunction(() => panel.shadowRoot.querySelectorAll('.card').length >= 8);
     check(errors.length === 0, width + ': real API-shaped payload renders');
+    check(await page.evaluate(() => getComputedStyle(document.body).backgroundColor === 'rgba(0, 0, 0, 0)'), width + ': theme stays inside the panel');
+    check(await page.evaluate(() => getComputedStyle(panel.shadowRoot.querySelector('.wrap')).getPropertyValue('--cyan').trim() === '#3fd8ff' && panel.shadowRoot.querySelector('.series-line').getAttribute('d').includes(' C')), width + ': shared Airgap theme and smooth chart curves');
     check(await page.evaluate(() => [...panel.shadowRoot.querySelectorAll('.eff svg .grid text')].every((text) => text.getBBox().x >= 0)), width + ': effort axis labels fit inside their charts');
     check(await page.evaluate(() => [...panel.shadowRoot.querySelectorAll('svg text')].every((text) => getComputedStyle(text).fill === getComputedStyle(panel.shadowRoot.querySelector('.wrap')).getPropertyValue('--muted').trim() || getComputedStyle(text).fill !== 'rgb(0, 0, 0)')), width + ': dark chart labels stay readable');
     check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && panel.scrollWidth <= panel.clientWidth + 1), width + ': no horizontal overflow');
     check(await page.evaluate(() => panel.shadowRoot.querySelectorAll('svg[aria-label]').length >= 8), width + ': graphical metrics present');
+    check(await page.evaluate(() => [...panel.shadowRoot.querySelectorAll('[data-harness-trend] circle[aria-label]')].reduce((n, circle) => n + Number(circle.getAttribute('aria-label').match(/of ([0-9,]+) runs/)[1].replaceAll(',', '')), 0) === panel._data.agents.reduce((n, a) => n + a.summary.runs, 0)), width + ': grouped trend counts every run');
+    await page.evaluate(() => panel.shadowRoot.querySelector('[data-version-toggle]').focus());
+    await page.keyboard.press('Enter');
+    check(await page.evaluate(() => panel.shadowRoot.querySelector('[data-version-toggle]').textContent === 'Show trend' && panel.shadowRoot.querySelectorAll('[data-harness-trend] svg > path').length === 0), width + ': optional version scatter has no connecting lines');
     check(await page.evaluate(() => [...panel.shadowRoot.querySelectorAll('circle[aria-label]')].some((x) => x.getAttribute('aria-label').includes('<b>literal</b>')) && !panel.shadowRoot.querySelector('b > b')), width + ': version labels remain text');
+    await page.keyboard.press('Enter');
+    check(await page.evaluate(() => panel.shadowRoot.querySelector('[data-version-toggle]').textContent === 'Show versions'), width + ': keyboard returns to the quiet trend');
     await page.evaluate(() => panel.shadowRoot.querySelector('.plot').focus());
     await page.keyboard.press('ArrowRight');
     check(await page.evaluate(() => !panel.shadowRoot.querySelector('.tip').hidden), width + ': keyboard graph details');
@@ -101,6 +120,8 @@ try {
     const before = await page.evaluate(() => window._calls);
     await page.evaluate(async () => { window._polls.values().next().value(); await new Promise((r) => setTimeout(r, 0)); });
     check(await page.evaluate(() => window._calls) > before, width + ': visible-page refresh');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    check(await page.evaluate(() => getComputedStyle(panel.shadowRoot.querySelector('.scan')).display === 'none'), width + ': reduced motion stops the sweep');
     const after = await page.evaluate(() => window._calls);
     await page.evaluate(() => { panel.remove(); window._polls.values().next().value(); });
     check(await page.evaluate((after) => window._calls === after && window._cleared.length > 0, after), width + ': disconnect stops refresh');

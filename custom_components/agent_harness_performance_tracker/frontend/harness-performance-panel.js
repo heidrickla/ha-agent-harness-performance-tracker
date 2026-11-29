@@ -1,32 +1,31 @@
-// Agent Harness Performance panel. A web component with no build step and no
-// remote assets. All labels reach the page as text nodes or SVG text, never as
-// markup. Theme tokens are copied from the GitHub Inbox panel.
+// Agent Harness Performance panel. Labels are text, and all assets are served locally.
+// The shared Airgap stylesheet is vendored unchanged; selectors are scoped to this shadow root.
+const themeResponse = await fetch(new URL("./airgap-theme/theme.css", import.meta.url));
+if (!themeResponse.ok) throw new Error("The shared dashboard theme could not be loaded.");
+const AIRGAP_CSS = (await themeResponse.text()).replaceAll(":root", ":host").replace(/\bbody\b/g, ".wrap").replace(/\bhtml\b/g, ":host");
 
 const STYLE = `
 :host{display:block;height:100%;overflow-y:auto;-webkit-overflow-scrolling:touch}
-.wrap{--bg:#0d0d0d;--card:#1a1a19;--line:#2c2c2a;--track:#222220;--text:#f0efec;--muted:#c3c2b7;--faint:#898781;
---s1:#3987e5;--s2:#d95926;--s3:#199e70;--s4:#c98500;--s5:#d55181;--s6:#008300;--good:#0ca30c;--warn:#fab219;--crit:#d03b3b;
---code:#111110;--hover:#262624;color-scheme:dark;background:var(--bg);color:var(--text);min-height:100%;box-sizing:border-box;
-padding:24px;font:14px/1.45 var(--paper-font-body1_-_font-family,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif)}
-.wrap[data-theme=light]{--bg:#f9f9f7;--card:#fcfcfb;--line:#e1e0d9;--track:#f0efec;--text:#0b0b0b;--muted:#52514e;--faint:#898781;
---s1:#2a78d6;--s2:#eb6834;--s3:#1baf7a;--s4:#eda100;--s5:#e87ba4;--s6:#008300;--code:#f4f4f1;--hover:#f0efec;color-scheme:light}
-*{box-sizing:border-box}main{max-width:80rem;margin:0 auto}
-button{font:inherit;color:var(--text);background:var(--track);border:1px solid var(--line);border-radius:8px;padding:5px 12px;cursor:pointer}
+.wrap{--card:var(--panel);--muted:var(--dim);--s1:var(--violet);--s2:var(--teal);--s3:var(--ok);--s4:var(--attention);--s5:var(--pink);--s6:var(--blue);--good:var(--ok);--crit:var(--bad);
+min-height:100%;max-width:none;isolation:isolate;font:var(--fs-base)/1.45 var(--sans)}
+.wrap::before{position:absolute}.scan{position:absolute}
+main{position:relative;z-index:1;max-width:80rem;margin:0 auto}
+button{white-space:normal}
 button:hover{border-color:var(--s1)}button:focus-visible,[tabindex]:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--s1);outline-offset:2px}
 button:disabled{opacity:.55;cursor:default}
-.top{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:16px}.top h1{font-size:1.9rem;margin:1px 0 0;font-weight:700;letter-spacing:-.035em;line-height:1.15}
-.brand{display:flex;align-items:center;gap:12px}.brand svg{flex:none}.eyebrow{display:block;color:var(--faint);font-size:.72rem;text-transform:uppercase;letter-spacing:.12em;font-weight:700}.lede{margin:4px 0 0;color:var(--muted);font-size:.88rem}
+.top{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:16px}.top h1{margin:1px 0 0;font-size:1.25rem;line-height:1.35}
+.brand{display:flex;align-items:center;gap:12px}.brand svg{flex:none}.eyebrow{display:block;color:var(--dim);font:var(--fs-sm) var(--mono);text-transform:uppercase;letter-spacing:.12em}.lede{margin:4px 0 0;color:var(--muted);font-size:.88rem}
 .statusline{display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin-bottom:16px}
 .status{display:flex;gap:8px;flex-wrap:wrap;color:var(--muted);font-size:.85rem;align-items:center}
 .actions{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
 .tiles{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px}.tiles>.tile{grid-column:span 2}
-.tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;display:flex;gap:12px;align-items:center;min-width:0}
+.tile{padding:16px 18px;display:flex;flex-direction:row;gap:12px;align-items:center;min-width:0}
 .tile .k{color:var(--faint);font-size:.72rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase}.tile .v{font-size:1.6rem;font-weight:700;letter-spacing:-.04em;line-height:1.15;font-variant-numeric:tabular-nums}
 .tile .sub{color:var(--muted);font-size:.78rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tile .txt{min-width:0;flex:1}.tile .ico{flex:none;width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:var(--track)}
-.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px 22px;min-width:0}.card.wide{grid-column:1/-1}
-.card h2{font-size:1rem;margin:0 0 10px;font-weight:600;display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.tile .txt{min-width:0;flex:1}.tile .ico{display:none}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}.grid>*{grid-column:auto}
+.card{padding:20px 22px;min-width:0}.card.wide{grid-column:1/-1}
+.card h2{margin-bottom:10px;flex-wrap:wrap}.card h2>span{flex:1}.card h2 small{margin-left:auto;letter-spacing:0;text-transform:none}
 .card h2 small{color:var(--muted);font-weight:400;font-size:.8rem}
 .muted{color:var(--muted)}.small{font-size:.82rem}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;flex:none;background:var(--faint)}
@@ -35,20 +34,21 @@ button:disabled{opacity:.55;cursor:default}
 .legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;font-size:.8rem;color:var(--muted)}.legend span{display:inline-flex;align-items:center;gap:6px}.legend b{color:var(--text);font-weight:600}
 .sw{display:inline-block;width:10px;height:10px;border-radius:3px;flex:none}
 .hatchsw{background:repeating-linear-gradient(135deg,var(--s4) 0 2px,transparent 2px 5px);box-shadow:inset 0 0 0 1px var(--s4)}
-.seg{display:inline-flex;flex-wrap:wrap;background:var(--track);border:1px solid var(--line);border-radius:9px;padding:2px;gap:2px}
-.seg button{border:0;background:transparent;border-radius:7px;padding:4px 10px;color:var(--muted)}.seg button[aria-pressed=true]{background:var(--card);color:var(--text);box-shadow:0 0 0 1px var(--line)}
+.seg{display:inline-flex;flex-wrap:wrap;background:var(--sunken);border:1px solid var(--line);border-radius:var(--r-pill);padding:3px;gap:3px;margin-top:0}
+.seg button{border:0;background:transparent;border-radius:var(--r-pill);padding:5px 11px;color:var(--dim);font-size:var(--fs-xs)}.seg button[aria-pressed=true]{background:rgba(var(--cyan-rgb),.14);color:var(--cyan);box-shadow:inset 0 0 0 1px var(--line2),0 0 12px rgba(var(--cyan-rgb),.12)}
 .seg b{font-weight:600;margin-left:4px;color:var(--text)}
 .plot{display:block;border-radius:8px;touch-action:pan-y;position:relative}.plot svg{display:block;max-width:100%}
 .plot text{fill:var(--muted);font-size:11px}.plot .grid line{stroke:var(--line)}.plot .axis{stroke:var(--line)}
 .plot circle[tabindex]:focus-visible,.plot g[tabindex]:focus-visible{outline:3px solid var(--s1);outline-offset:2px}
+.series-line{filter:drop-shadow(0 0 3px currentColor)}
 .cur{pointer-events:none}.cur line{stroke:var(--faint);stroke-dasharray:3 3}
 .bars{display:grid;gap:7px}.brow{display:grid;grid-template-columns:minmax(6rem,11rem) 1fr 3rem;gap:10px;align-items:center;font-size:.84rem;border-radius:6px;padding:1px 4px;margin:0 -4px}
 .brow:hover,.brow:focus-visible{background:var(--hover)}.brow .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.brow .t{text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
-.track{height:12px;background:var(--track);border-radius:4px;overflow:hidden}.stack{display:flex;gap:2px;height:100%}.stack>i{display:block;height:100%;min-width:3px}
+.track{height:12px;background:var(--track);border-radius:4px;overflow:hidden}.stack{display:flex;gap:2px;height:100%}.stack>i{display:block;height:100%;min-width:3px;border-radius:var(--r-pill)}
 .effgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 .eff{background:var(--track);border:1px solid var(--line);border-radius:10px;padding:12px 14px;min-width:0}
 .eff .k{color:var(--faint);font-size:.72rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
-.eff .row{display:flex;gap:8px;align-items:baseline;margin-top:4px}.eff .row .v{font-weight:700;font-size:1.15rem;font-variant-numeric:tabular-nums}.eff .row .c{color:var(--muted);font-size:.74rem;margin-left:auto;text-align:right}
+.eff .row{display:flex;flex-wrap:nowrap;gap:8px;align-items:baseline;margin-top:4px}.eff .row .n{flex:1;min-width:0}.eff .row .v{font-weight:700;font-size:1.15rem;font-variant-numeric:tabular-nums}.eff .row .c{color:var(--muted);font-size:.74rem;margin-left:auto;text-align:right}
 .empty{display:grid;place-items:center;text-align:center;padding:24px 12px;color:var(--muted);gap:8px;font-size:.84rem}
 .empty.big{padding:36px 12px}
 .tip{position:fixed;z-index:10;pointer-events:none;background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:.8rem;
@@ -229,6 +229,25 @@ function axes(svg, w, H, m, yMax, fmt, weeks, xAt) {
   });
 }
 
+// Monotone cubic curves pass through each value without adding peaks or crossing gaps.
+function smoothPath(points) {
+  if (!points.length) return "";
+  let path = `M${points[0][0]} ${points[0][1]}`;
+  if (points.length < 2) return path;
+  const slopes = points.slice(1).map((p, i) => (p[1] - points[i][1]) / (p[0] - points[i][0]));
+  const tangents = [slopes[0], ...slopes.slice(1).map((s, i) => slopes[i] * s <= 0 ? 0 : 2 * slopes[i] * s / (slopes[i] + s)), slopes[slopes.length - 1]];
+  slopes.forEach((s, i) => {
+    if (!s) { tangents[i] = 0; tangents[i + 1] = 0; return; }
+    const a = tangents[i] / s, b = tangents[i + 1] / s, length = Math.hypot(a, b);
+    if (length > 3) { tangents[i] = 3 * a * s / length; tangents[i + 1] = 3 * b * s / length; }
+  });
+  points.slice(1).forEach((p, i) => {
+    const previous = points[i], third = (p[0] - previous[0]) / 3;
+    path += ` C${previous[0] + third} ${previous[1] + tangents[i] * third},${p[0] - third} ${p[1] - tangents[i + 1] * third},${p[0]} ${p[1]}`;
+  });
+  return path;
+}
+
 // Line chart over weeks; series = [{name,color,values,runs?}]
 function lineChart(host, o) {
   const box = h("div");
@@ -241,13 +260,14 @@ function lineChart(host, o) {
     svg.appendChild(s("title", {}, o.title));
     axes(svg, w, H, m, yMax, o.yFmt, o.weeks, xAt);
     for (const se of o.series) {
-      let d = "", pen = false;
+      let d = "", points = [];
+      const finish = () => { d += smoothPath(points); points = []; };
       se.values.forEach((v, i) => {
-        if (num(v) === null) { pen = false; return; }
-        d += `${pen ? "L" : "M"}${xAt(i).toFixed(1)} ${yAt(v).toFixed(1)}`;
-        pen = true;
+        if (num(v) === null) { finish(); return; }
+        points.push([xAt(i), yAt(v)]);
       });
-      if (d) svg.appendChild(s("path", { d, style: `fill:none;stroke:${se.color};stroke-width:${o.thick ? 3 : 2};stroke-linejoin:round;stroke-linecap:round` }));
+      finish();
+      if (d) svg.appendChild(s("path", { class: "series-line", d, style: `color:${se.color};fill:none;stroke:${se.color};stroke-width:${o.thick ? 3 : 2.3};stroke-linejoin:round;stroke-linecap:round` }));
       se.values.forEach((v, i) => {
         if (num(v) === null) return;
         const low = se.runs && se.runs[i] < LOW_RUNS;
@@ -315,7 +335,26 @@ function outcomeChart(host, o) {
   return box;
 }
 
-// One bubble per version, oldest first, sized by runs.
+// Keep every run, combining successive whole harness versions into readable groups.
+function versionGroups(versions, minimum = 100) {
+  const groups = [];
+  let group = null;
+  for (const version of [...versions].sort((a, b) => Date.parse(a.first_seen) - Date.parse(b.first_seen))) {
+    if (!group) group = { runs: 0, passes: 0, partials: 0, fails: 0, count: 0, first_seen: version.first_seen, last_seen: version.last_seen };
+    for (const key of ["runs", "passes", "partials", "fails"]) group[key] += num(version[key]) || 0;
+    group.count += 1;
+    group.last_seen = version.last_seen;
+    if (group.runs >= minimum) { groups.push(group); group = null; }
+  }
+  if (group && groups.length) {
+    const previous = groups[groups.length - 1];
+    for (const key of ["runs", "passes", "partials", "fails", "count"]) previous[key] += group[key];
+    previous.last_seen = group.last_seen;
+  } else if (group) groups.push(group);
+  return groups.map((g) => ({ ...g, version: `${g.count} harness versions`, pass_rate: rate(g.passes, g.runs) }));
+}
+
+// Whole-version groups by default; individual versions are an optional scatter plot.
 function versionChart(host, o) {
   const box = h("div", { class: "plot" });
   fit(host, box, (w) => {
@@ -323,7 +362,7 @@ function versionChart(host, o) {
     const all = o.agents.flatMap((a, k) => a.versions.map((v) => ({ a, k, v })))
       .sort((x, y) => Date.parse(x.v.first_seen) - Date.parse(y.v.first_seen));
     const maxRuns = Math.max(1, ...all.map((p) => num(p.v.runs) || 0));
-    const rOf = (runs) => 4 + 12 * Math.sqrt((num(runs) || 0) / maxRuns);
+    const rOf = (runs) => o.detail ? 2 + 8 * Math.sqrt((num(runs) || 0) / maxRuns) : 3.5;
     const xAt = (i) => (all.length === 1 ? (m.l + w - m.r) / 2 : m.l + 14 + ((w - m.l - m.r - 28) * i) / (all.length - 1));
     const yAt = (v) => m.t + (H - m.t - m.b) * (1 - v / 100);
     const svg = s("svg", { width: w, height: H, viewBox: `0 0 ${w} ${H}`, role: "group", "aria-label": o.title });
@@ -331,11 +370,11 @@ function versionChart(host, o) {
     axes(svg, w, H, m, 100, (v) => `${Math.round(v)}%`, [], xAt);
     const ends = [[0, all[0]], [all.length - 1, all[all.length - 1]]];
     for (const [i, p] of ends) if (p && (i === 0 || all.length > 1))
-      svg.appendChild(s("text", { x: xAt(i), y: H - 8, "text-anchor": i === 0 && all.length > 1 ? "start" : all.length > 1 ? "end" : "middle" }, dateLabel(p.v.first_seen, o.tz)));
+      svg.appendChild(s("text", { x: xAt(i), y: H - 8, "text-anchor": i === 0 && all.length > 1 ? "start" : all.length > 1 ? "end" : "middle" }, o.detail ? dateLabel(p.v.first_seen, o.tz) : i === 0 ? "Oldest" : "Newest"));
     o.agents.forEach((a, k) => {
-      let d = "";
-      all.forEach((p, i) => { if (p.k === k && num(p.v.pass_rate) !== null) d += `${d ? "L" : "M"}${xAt(i).toFixed(1)} ${yAt(p.v.pass_rate).toFixed(1)}`; });
-      if (d) svg.appendChild(s("path", { d, style: `fill:none;stroke:${colorOf(k)};stroke-width:1.4;opacity:.55` }));
+      const points = all.flatMap((p, i) => p.k === k && num(p.v.pass_rate) !== null ? [[xAt(i), yAt(p.v.pass_rate)]] : []);
+      const d = smoothPath(points);
+      if (d && !o.detail) svg.appendChild(s("path", { class: "series-line", d, style: `color:${colorOf(k)};fill:none;stroke:${colorOf(k)};stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round` }));
     });
     all.forEach((p, i) => {
       if (num(p.v.pass_rate) === null) return;
@@ -349,7 +388,7 @@ function versionChart(host, o) {
         host.say(text);
       };
       svg.appendChild(s("circle", { cx: xAt(i), cy: yAt(p.v.pass_rate), r: rOf(p.v.runs), tabindex: 0, role: "img", "aria-label": text,
-        style: `fill:${colorOf(p.k)};fill-opacity:.55;stroke:${colorOf(p.k)};stroke-width:1.6;cursor:pointer`,
+        style: `fill:${colorOf(p.k)};fill-opacity:${o.detail ? .2 : 1};stroke:${colorOf(p.k)};stroke-width:${o.detail ? 1 : 1.6};cursor:pointer`,
         on: { pointerenter: show, focus: show, click: show, pointerleave: () => host.hideTip(), blur: () => host.hideTip(),
           keydown: (e) => { if (e.key === "Escape") host.hideTip(); } } }));
     });
@@ -380,6 +419,7 @@ class AgentHarnessPerformancePanel extends HTMLElement {
     super();
     this._data = null;
     this._range = "all";
+    this._showVersions = false;
     this._agent = "all";
     this._error = "";
     this._loading = false;
@@ -425,7 +465,7 @@ class AgentHarnessPerformancePanel extends HTMLElement {
 
   _skeleton() {
     const root = this.shadowRoot;
-    root.replaceChildren(h("style", { text: STYLE }));
+    root.replaceChildren(h("style", { text: AIRGAP_CSS + "\n" + STYLE }));
     this._menu = document.createElement("ha-menu-button");
     this._menu.style.display = "none";
     this._themeBtn = h("button", { type: "button", on: { click: () => this._toggleTheme() } });
@@ -436,6 +476,7 @@ class AgentHarnessPerformancePanel extends HTMLElement {
     this._tip = h("div", { class: "tip", hidden: true });
     this._live = h("div", { class: "vh", "aria-live": "polite" });
     this._wrap = h("div", { class: "wrap", "data-theme": this._theme },
+      h("div", { class: "scan", "aria-hidden": "true" }),
       h("main", {},
         h("header", { class: "top" }, h("span", {}, this._menu),
           h("div", { class: "brand" }, LOGO(), h("div", {}, h("span", { class: "eyebrow", text: "Agent harness" }), h("h1", { text: "Performance" }),
@@ -527,7 +568,7 @@ class AgentHarnessPerformancePanel extends HTMLElement {
   _empty(text, big) { return h("div", { class: `empty${big ? " big" : ""}` }, glyph("clock", "var(--faint)"), h("div", { text })); }
 
   _card(title, small, ...kids) {
-    return h("section", { class: "card" }, h("h2", {}, h("span", { text: title }), small ? h("small", { text: small }) : null), ...kids);
+    return h("section", { class: "card" }, h("h2", {}, h("i", { "aria-hidden": "true" }), h("span", { text: title }), small ? h("small", { text: small }) : null), ...kids);
   }
 
   _renderBody() {
@@ -568,11 +609,20 @@ class AgentHarnessPerformancePanel extends HTMLElement {
         { name: "Failed", color: "var(--crit)", count: int(sum(agents, (a) => a.summary.fails)) }]));
     outcomeCard.classList.add("wide");
 
-    const ver = this._card("Versions, oldest to newest", null,
-      versionChart(this, { title: "Pass rate by version, bubble size is run count", agents, tz: this._data.timezone }),
-      legendOf(agents.map((a, k) => ({ name: a.name, color: colorOf(k), count: `${int((a.versions || []).length)} versions` }))),
-      h("div", { class: "legend" }, h("span", {}, "Bubble size = runs"), ...agents.map((a) => this._compareChip(a))));
-    ver.querySelector("h2").appendChild(h("small", { text: "pass rate" }));
+    const grouped = agents.map((a) => ({ ...a, versions: versionGroups(a.versions || []) }));
+    const versionView = this._showVersions ? agents : grouped;
+    const ver = this._card("Harness trend", this._showVersions ? "individual versions" : "grouped by runs",
+      versionChart(this, { title: this._showVersions ? "Individual harness versions, bubble size is run count" : "Run-weighted harness trend in groups of at least 100 runs", agents: versionView, tz: this._data.timezone, detail: this._showVersions }),
+      legendOf(agents.map((a, k) => ({ name: a.name, color: colorOf(k), count: `${int(a.summary.runs)} runs` }))),
+      h("p", { class: "small muted", text: this._showVersions ? "Each bubble is one version. Bubble size shows its number of runs." : "Successive versions are grouped into 100+ runs when available. Every run counts; a small final group joins the one before it." }),
+      h("div", { class: "legend" }, ...(this._showVersions ? agents.map((a) => this._compareChip(a)) : grouped.map((a) => this._trendChip(a)))),
+      h("div", { style: "display:flex;justify-content:center;margin-top:12px" },
+        h("button", { type: "button", "data-version-toggle": "", "aria-pressed": this._showVersions, on: { click: () => {
+          this._showVersions = !this._showVersions;
+          this._renderBody();
+          this.shadowRoot.querySelector("[data-version-toggle]").focus();
+        } } }, this._showVersions ? "Show trend" : "Show versions")));
+    ver.setAttribute("data-harness-trend", "");
 
     const verified = series((r) => num(r.verified_rate));
     const verifiedCard = this._card("Verified share", "runs with verification",
@@ -620,6 +670,13 @@ class AgentHarnessPerformancePanel extends HTMLElement {
     void first;
   }
 
+  _trendChip(a) {
+    const first = a.versions[0], last = a.versions[a.versions.length - 1];
+    if (!first || a.versions.length < 2) return h("span", { class: "chip", text: `${a.name}: ${int(a.summary.runs)} runs, one group so far` });
+    return h("span", { class: "chip", title: "Descriptive change between the first and latest groups; task mix may differ" },
+      `${a.name}: ${pp(last.pass_rate - first.pass_rate)} (${int(first.runs)} → ${int(last.runs)} runs)`);
+  }
+
   _compareChip(a) {
     const c = a.comparison || {};
     if (num(c.change_pp) === null) return h("span", { class: "chip", text: `${a.name}: not enough versions` });
@@ -628,7 +685,7 @@ class AgentHarnessPerformancePanel extends HTMLElement {
   }
 
   _tile(k, v, sub, ico) {
-    return h("div", { class: "tile" }, h("div", { class: "ico" }, glyph(ico)), h("div", { class: "txt" }, h("div", { class: "k", text: k }), h("div", { class: "v", text: v }), h("div", { class: "sub", text: sub, title: sub })));
+    return h("div", { class: "tile card stat" }, h("div", { class: "ico" }, glyph(ico)), h("div", { class: "txt" }, h("h2", { class: "card-title" }, h("i", { "aria-hidden": "true" }), k), h("div", { class: "v", text: v }), h("div", { class: "sub", text: sub, title: sub })));
   }
   _tiles(agents) {
     const runs = sum(agents, (a) => a.summary.runs), passes = sum(agents, (a) => a.summary.passes);

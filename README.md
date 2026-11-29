@@ -6,11 +6,11 @@ A harness is everything around a frozen model: the rules files, the hooks, the s
 
 ## Dashboard
 
-Open Harness Performance in Home Assistant’s sidebar as an administrator. The page compares all loaded agents with weekly pass rates, a rolling four-week view, outcome and run-volume charts, and harness-version points sized by their run counts. Filters show all retained history, the last 90 days or the last 30 days. Hover, tap or use the arrow keys for counts and dates.
+Open Harness Performance in Home Assistant’s sidebar as an administrator. The page compares all loaded agents with weekly pass rates, a rolling four-week view, outcome and run-volume charts, and a smooth harness trend. The trend combines successive whole versions into groups of at least 100 runs when enough history exists; a small final group joins the preceding group. Show versions opens the individual version points, sized by run count, without connecting lines. Filters show all retained history, the last 90 days or the last 30 days. Hover, tap or use the arrow keys for counts and dates.
 
 The page also charts verified results, denials, models, duration, tool calls, tokens and reported cost. Missing measurements stay unknown. Rates divide summed counts; a harness with one run never weighs as much as a harness with a hundred. Weeks begin on Monday in Home Assistant’s time zone, including empty intervening weeks. An oldest-to-newest change includes both sample sizes and describes recorded results rather than attributing the change to the harness alone.
 
-Dark and light themes use the same palette and controls as GitHub Inbox. Data refreshes once a minute while the page is visible and whenever Refresh is pressed. The dashboard only reads the tracker’s retained runs and reports; it changes no run, setting or regression gate.
+Dark and light themes use the shared Airgap theme, vendored unchanged at version 1.2.1. Smooth chart curves pass through the plotted values without introducing extra peaks. The theme is scoped to the panel, so it does not restyle Home Assistant’s other pages. Data refreshes once a minute while the page is visible and whenever Refresh is pressed. The dashboard only reads the tracker’s retained runs and reports; it changes no run, setting or regression gate.
 
 ## Screenshots
 
