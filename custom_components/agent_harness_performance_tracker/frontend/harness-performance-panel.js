@@ -431,6 +431,14 @@ class AgentHarnessPerformancePanel extends HTMLElement {
     this._theme = theme === "light" ? "light" : "dark";
     this.attachShadow({ mode: "open" });
     this._skeleton();
+    // HA can assign panel inputs before its lazy module defines this element.
+    // Replay those own properties so they do not shadow the setters after upgrade.
+    for (const property of ["hass", "narrow", "panel"]) {
+      if (!Object.hasOwn(this, property)) continue;
+      const value = this[property];
+      delete this[property];
+      this[property] = value;
+    }
   }
 
   set hass(hass) {
