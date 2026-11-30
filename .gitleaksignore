@@ -1,0 +1,3 @@
+# Synthetic token in the reporter's test that secret fields never enter its payload.
+# Pin the exception to this historical finding; other files and commits remain scanned.
+6681dda547c9d7465103a7b89d4ffd87e51a9529:tests/test_reporter_harness.py:github-pat:282

@@ -1,0 +1,12 @@
+#!/bin/sh
+# Keep the Forge seal check and this repository's offline validation together.
+set -eu
+root=$(git rev-parse --show-toplevel)
+refs=$(mktemp)
+trap 'rm -f "$refs"' EXIT HUP INT TERM
+cat > "$refs"
+case "$2" in
+    git@github.com:* | ssh://git@github.com/* | https://github.com/*) ;;
+    *) "${FORGEQ_BIN:-$HOME/.forge-queue/bin/forgeq}" push check --repo "$root" --remote "$1" --refs-file "$refs" ;;
+esac
+sh "$root/tools/hooks/pre-push" "$@"
