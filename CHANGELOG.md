@@ -8,6 +8,8 @@ Newest first, in the style of [Keep a Changelog](https://keepachangelog.com/en/1
 
 - The Harness Performance sidebar now loads when Home Assistant assigns its inputs before the dashboard module finishes loading. Refresh and the narrow layout work on that first visit without navigating away and back.
 
+- Setup and Configure link to the published reporter independently of dashboard patch releases.
+
 ## [0.8.0] - 2026-11-29
 
 ### Added

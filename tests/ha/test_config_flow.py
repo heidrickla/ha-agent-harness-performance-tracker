@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -27,7 +29,7 @@ from custom_components.agent_harness_performance_tracker.const import (
     CONF_WINDOW,
     DOMAIN,
     REPORTER_URL,
-    VERSION,
+    REPORTER_VERSION,
 )
 
 from .conftest import AGENT
@@ -76,6 +78,14 @@ async def test_the_first_screen_asks_only_for_the_program(
     assert [str(k) for k in advanced.schema.schema] == [CONF_AGENT]
 
 
+def test_reporter_bytes_match_the_published_artifact() -> None:
+    assert REPORTER_VERSION == "0.8.0"
+    reporter = Path(__file__).resolve().parents[2] / "tools" / "report_run.py"
+    assert sha256(reporter.read_bytes()).hexdigest() == (
+        "0b159b310a169ab84acff0476a129bf4423e8c457973be42603fe89dd3f8603b"
+    )
+
+
 async def test_user_flow_creates_an_entry_with_a_webhook(hass: HomeAssistant) -> None:
     result = await _start(hass)
     # Submitted untouched: the program's default and the name it implies.
@@ -94,7 +104,7 @@ async def test_user_flow_creates_an_entry_with_a_webhook(hass: HomeAssistant) ->
         == f"{LOCAL}/api/webhook/{webhook_id}"
     )
     assert result["description_placeholders"]["reporter_url"] == REPORTER_URL
-    assert REPORTER_URL.endswith(f"/v{VERSION}/tools/report_run.py")
+    assert REPORTER_URL.endswith(f"/v{REPORTER_VERSION}/tools/report_run.py")
     assert result["result"].unique_id == "claude_code"
     # A new agent's webhook answers only the local network.
     assert result["result"].options == {CONF_LOCAL_ONLY: True}
