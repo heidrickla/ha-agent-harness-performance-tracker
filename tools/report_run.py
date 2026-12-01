@@ -6,6 +6,9 @@ One file, standard library only:
     python report_run.py --setup         store the webhook, register the hook
     python report_run.py --show-files    print this directory's harness files
     python report_run.py --outcome pass  report one run from any agent
+    python report_run.py --amend <task> --outcome fail --reason <why>
+                                         correct one past verdict (--run <key>
+                                         when the task has several runs)
     (hook payload on stdin, no args)     the Claude Code and Codex hook
 
 HARNESS VERSION (fingerprint schema 2): a short SHA-256 over the files that
@@ -4129,6 +4132,48 @@ def cli_harness_report(args: argparse.Namespace, cfg: dict, program: str) -> int
     return code
 
 
+AMEND_KIND = "amend_run"
+
+
+def amend_body(args: argparse.Namespace) -> dict | str:
+    """The webhook body that corrects one past verdict, or why there is none.
+    The reason is required and one line; the tracker refuses the same."""
+    if not args.amend:
+        return "--run and --reason go with --amend"
+    if not args.outcome:
+        return "--amend needs --outcome"
+    reason = (args.reason or "").strip()
+    if not reason or "\n" in reason or "\r" in reason:
+        return "--amend needs a one-line --reason"
+    body = {
+        "kind": AMEND_KIND,
+        "task_id": args.amend,
+        "outcome": args.outcome,
+        "reason": reason,
+    }
+    if args.run:
+        body["run"] = args.run
+    return body
+
+
+def cli_amend(
+    p: argparse.ArgumentParser, args: argparse.Namespace, cfg: dict, program: str
+) -> int:
+    """Amend one past verdict; it never records a run."""
+    body = amend_body(args)
+    if isinstance(body, str):
+        p.error(body)
+    target = agent_config(cfg, program)
+    url = args.webhook or target.get("webhook_url")
+    if not url:
+        p.error("no webhook: run --setup, or give --webhook")
+    status, answer = http(
+        "POST", url, body, args.insecure or bool(target.get("insecure"))
+    )
+    print(f"{status} {answer.strip()[:300]}")
+    return 0 if 200 <= status < 300 else 1
+
+
 def cli(argv: list[str]) -> int:
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -4184,6 +4229,16 @@ def cli(argv: list[str]) -> int:
         action="store_true",
         help="with --harness-report: post again for a version already reported",
     )
+    p.add_argument(
+        "--amend",
+        metavar="TASK_ID",
+        help="correct the recorded outcome of this task's run; needs --outcome and "
+        "--reason, and --run when the task has several runs",
+    )
+    p.add_argument(
+        "--run", metavar="RUN", help="with --amend: the run's run_key or recorded_at"
+    )
+    p.add_argument("--reason", help="with --amend: one line saying why")
     p.add_argument("--outcome", choices=OUTCOMES)
     p.add_argument("--task-id")
     p.add_argument("--task-class")
@@ -4235,6 +4290,8 @@ def cli(argv: list[str]) -> int:
         return 0
     if args.harness_report:
         return cli_harness_report(args, cfg, program)
+    if args.amend is not None or args.run is not None or args.reason is not None:
+        return cli_amend(p, args, cfg, program)
     if not args.outcome:
         p.error("--outcome is required")
     run = build_run(args, cfg, program)

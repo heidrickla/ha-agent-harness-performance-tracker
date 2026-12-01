@@ -79,10 +79,10 @@ async def test_the_first_screen_asks_only_for_the_program(
 
 
 def test_reporter_bytes_match_the_published_artifact() -> None:
-    assert REPORTER_VERSION == "0.8.0"
+    assert REPORTER_VERSION == "0.9.0"
     reporter = Path(__file__).resolve().parents[2] / "tools" / "report_run.py"
     assert sha256(reporter.read_bytes()).hexdigest() == (
-        "0b159b310a169ab84acff0476a129bf4423e8c457973be42603fe89dd3f8603b"
+        "e5e1ab92c301d96014c887d0f0f720f539b017107d526b3fe70a30e8100cb6cc"
     )
 
 

@@ -299,6 +299,32 @@
         }
       }
     },
+    "amend_run": {
+      "name": "Amend run",
+      "description": "Corrects the outcome of one past run, such as a verdict given before the work had finished, and recomputes the figures. The run keeps each outcome it had and the reason for each change; no run is added. A task with several runs needs the run named.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Agent",
+          "description": "The agent's config entry."
+        },
+        "task_id": {
+          "name": "Task id",
+          "description": "The task id of the run to amend."
+        },
+        "run": {
+          "name": "Run",
+          "description": "The run_key or recorded_at time of the run, when the task has several."
+        },
+        "outcome": {
+          "name": "Outcome",
+          "description": "The corrected outcome: pass, partial or fail."
+        },
+        "reason": {
+          "name": "Reason",
+          "description": "One line saying why the recorded outcome was wrong."
+        }
+      }
+    },
     "record_harness_report": {
       "name": "Record harness report",
       "description": "Records what the harness checker found in the harness of one version and which tool calls gave the agent the most trouble. An issue stays open while later reports hold its finding, and is resolved by the first later version whose report no longer does. A finding that comes back opens its issue again.",
@@ -377,6 +403,18 @@
     },
     "unknown_retag": {
       "message": "No stored run matches {runs}; nothing was changed."
+    },
+    "unknown_task": {
+      "message": "No stored run has the task id {task_id}; nothing was amended."
+    },
+    "unknown_run": {
+      "message": "No stored run of task {task_id} matches {run}; nothing was amended."
+    },
+    "ambiguous_task": {
+      "message": "Task {task_id} has several runs; name one of {runs}. Nothing was amended."
+    },
+    "same_outcome": {
+      "message": "The run's outcome is already {outcome}; nothing was amended."
     }
   },
   "issues": {

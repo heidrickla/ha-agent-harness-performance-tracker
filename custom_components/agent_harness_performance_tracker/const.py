@@ -7,9 +7,9 @@ from typing import Final
 DOMAIN: Final = "agent_harness_performance_tracker"
 NAME: Final = "Agent Harness Performance Tracker"
 MANUFACTURER: Final = "Lewis Heidrick"
-VERSION: Final = "0.8.1"
+VERSION: Final = "0.9.0"
 # Setup links to the published reporter artifact, independent of dashboard patches.
-REPORTER_VERSION: Final = "0.8.0"
+REPORTER_VERSION: Final = "0.9.0"
 REPORTER_URL: Final = (
     "https://raw.githubusercontent.com/heidrickla/ha-agent-harness-performance-tracker/"
     f"v{REPORTER_VERSION}/tools/report_run.py"
@@ -111,6 +111,13 @@ MAX_REMOVE: Final = 50
 SERVICE_RETAG_RUNS: Final = "retag_runs"
 ATTR_RUNS: Final = "runs"
 MAX_RETAG: Final = 50
+# amend_run corrects one past verdict. The row keeps every earlier outcome in
+# its amendments list; `outcome` is the latest, which every figure reads.
+SERVICE_AMEND_RUN: Final = "amend_run"
+KIND_AMEND_RUN: Final = "amend_run"
+ATTR_RUN: Final = "run"
+ATTR_REASON: Final = "reason"
+FIELD_AMENDMENTS: Final = "amendments"
 
 # The harness report: what `agentsafe-harness check` and `candidates` found, posted
 # with the harness version they read. A webhook body names it with `kind`; a body

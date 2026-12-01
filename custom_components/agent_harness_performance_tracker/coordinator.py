@@ -203,6 +203,20 @@ class TrackerCoordinator(DataUpdateCoordinator[Snapshot]):
         self._sync_window_issue(snap, newly=False)
         return changed, snap
 
+    async def async_amend(
+        self, task_id: str, name: str | None, outcome: str, reason: str
+    ) -> tuple[str, dict[str, str], Snapshot]:
+        """Correct one past verdict and recompute. As with a retag, no
+        regression event fires, since nothing new was measured."""
+        run, change = await self._store.async_amend_run(
+            task_id, name, outcome, reason, dt_util.utcnow().isoformat()
+        )
+        snap = self._compute()
+        self.async_set_updated_data(snap)
+        self._sync_issue(snap, newly=False)
+        self._sync_window_issue(snap, newly=False)
+        return run, change, snap
+
     async def async_pin(self, version: str | None) -> Snapshot:
         await self._store.async_set_pinned(version)
         snap = self._compute()

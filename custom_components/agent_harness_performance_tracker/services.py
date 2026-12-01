@@ -1,4 +1,5 @@
-"""Actions: record a run or a harness report, pin a baseline, remove or retag runs.
+"""Actions: record a run or a harness report, pin a baseline, remove, retag or
+amend runs.
 
 Registered at component setup, not per entry, so an automation calling one
 while the entry is unloaded gets a translated refusal; an unregistered action
@@ -22,15 +23,21 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.util.json import JsonValueType
 
+from . import amend
 from .const import (
     ATTR_CONFIG_ENTRY_ID,
+    ATTR_REASON,
     ATTR_RECORDED_AT,
+    ATTR_RUN,
     ATTR_RUN_KEYS,
     ATTR_RUNS,
     DOMAIN,
     FIELD_HARNESS,
+    FIELD_OUTCOME,
+    FIELD_TASK_ID,
     MAX_REMOVE,
     MAX_RETAG,
+    SERVICE_AMEND_RUN,
     SERVICE_RECORD_HARNESS_REPORT,
     SERVICE_RECORD_RUN,
     SERVICE_REMOVE_RUNS,
@@ -38,7 +45,7 @@ from .const import (
     SERVICE_SET_BASELINE,
 )
 from .coordinator import TrackerConfigEntry
-from .schema import REPORT_FIELDS, RUN_FIELDS, TEXT
+from .schema import AMEND_FIELDS, REPORT_FIELDS, RUN_FIELDS, TEXT
 
 RECORD_SCHEMA = vol.Schema(
     {vol.Required(ATTR_CONFIG_ENTRY_ID): cv.string, **RUN_FIELDS}
@@ -68,6 +75,10 @@ RETAG_SCHEMA = vol.Schema(
         vol.Required(ATTR_CONFIG_ENTRY_ID): cv.string,
         vol.Required(ATTR_RUNS): {cv.string: TEXT},
     }
+)
+
+AMEND_SCHEMA = vol.Schema(
+    {vol.Required(ATTR_CONFIG_ENTRY_ID): cv.string, **AMEND_FIELDS}
 )
 
 
@@ -195,6 +206,21 @@ async def _retag_runs(call: ServiceCall) -> ServiceResponse:
     }
 
 
+async def _amend_run(call: ServiceCall) -> ServiceResponse:
+    """Correct one past verdict, keeping the one it replaced on the row. The
+    answer carries the change, so an amendment made by mistake can be undone."""
+    entry = _entry(call.hass, call.data[ATTR_CONFIG_ENTRY_ID])
+    task_id = call.data[FIELD_TASK_ID]
+    # A refusal is amend.AmendRefused, a translated ServiceValidationError.
+    name, change, snap = await entry.runtime_data.coordinator.async_amend(
+        task_id,
+        call.data.get(ATTR_RUN),
+        call.data[FIELD_OUTCOME],
+        call.data[ATTR_REASON],
+    )
+    return cast("dict[str, JsonValueType]", amend.answer(task_id, name, change, snap))
+
+
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
     hass.services.async_register(
@@ -230,5 +256,12 @@ def async_setup_services(hass: HomeAssistant) -> None:
         SERVICE_RETAG_RUNS,
         _retag_runs,
         schema=RETAG_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_AMEND_RUN,
+        _amend_run,
+        schema=AMEND_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )

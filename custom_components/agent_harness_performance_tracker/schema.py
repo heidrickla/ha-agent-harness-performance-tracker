@@ -12,6 +12,8 @@ import voluptuous as vol
 from homeassistant.helpers import config_validation as cv
 
 from .const import (
+    ATTR_REASON,
+    ATTR_RUN,
     FIELD_APPROVALS,
     FIELD_CHAINS,
     FIELD_CHECK_VERSION,
@@ -216,6 +218,23 @@ REPORT_FIELDS: dict[Any, Any] = {
 
 REPORT_SCHEMA = vol.Schema(REPORT_FIELDS)
 
+# A correction to one past verdict: the task, the run when the task has several,
+# the new outcome, and a one-line reason, which is required.
+_REASON = vol.All(
+    cv.string,
+    vol.Strip,
+    vol.Length(min=1, max=MAX_TEXT),
+    vol.Match(r"^[^\r\n]+$", msg="the reason is one line"),
+)
+AMEND_FIELDS: dict[Any, Any] = {
+    vol.Required(FIELD_TASK_ID): TEXT,
+    vol.Optional(ATTR_RUN): TEXT,
+    vol.Required(FIELD_OUTCOME): vol.In(OUTCOMES),
+    vol.Required(ATTR_REASON): _REASON,
+}
+
+AMEND_SCHEMA = vol.Schema(AMEND_FIELDS)
+
 
 def validate_run(payload: dict[str, Any]) -> dict[str, Any]:
     """The run as stored, or raise vol.Invalid naming the field."""
@@ -225,3 +244,8 @@ def validate_run(payload: dict[str, Any]) -> dict[str, Any]:
 def validate_report(payload: dict[str, Any]) -> dict[str, Any]:
     """The harness report as stored, or raise vol.Invalid naming the field."""
     return dict(REPORT_SCHEMA(payload))
+
+
+def validate_amend(payload: dict[str, Any]) -> dict[str, Any]:
+    """The amendment as asked, or raise vol.Invalid naming the field."""
+    return dict(AMEND_SCHEMA(payload))

@@ -7,7 +7,8 @@ never stored in an entity attribute.
 
 GET answers the settings the reporter needs: the agent program, how to pick the
 harness files, and the version label. POST records a run, or a harness report when
-the body says `"kind": "harness_report"`.
+the body says `"kind": "harness_report"`, or amends one past verdict when it says
+`"kind": "amend_run"`; an amendment never records a run.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from aiohttp import web
 from homeassistant.components import webhook
 from homeassistant.core import HomeAssistant, callback
 
+from . import amend
 from .const import (
     CONF_AGENT,
     CONF_AGENT_PROGRAM,
@@ -33,6 +35,7 @@ from .const import (
     FIELD_HARNESS,
     FIELD_KIND,
     FINGERPRINT_SCHEMA,
+    KIND_AMEND_RUN,
     KIND_HARNESS_REPORT,
     SELECTION_AUTOMATIC,
     SELECTION_MANUAL,
@@ -40,7 +43,7 @@ from .const import (
 from .coordinator import TrackerConfigEntry, TrackerCoordinator
 from .metrics import Snapshot
 from .programs import PROGRAM_OTHER, is_automatic
-from .schema import validate_report, validate_run
+from .schema import validate_amend, validate_report, validate_run
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -85,6 +88,8 @@ async def _handle(
     try:
         if payload.get(FIELD_KIND) == KIND_HARNESS_REPORT:
             return await _record_report(coordinator, payload)
+        if payload.get(FIELD_KIND) == KIND_AMEND_RUN:
+            return await _amend_run(coordinator, payload)
         run = validate_run(payload)
     except vol.Invalid as err:
         return web.json_response(
@@ -132,6 +137,35 @@ async def _record_report(
             **changes,
             "open": len(view.open),
             "resolved_by_version": len(view.resolved_by_current),
+        }
+    )
+
+
+async def _amend_run(
+    coordinator: TrackerCoordinator, payload: dict[str, Any]
+) -> web.Response:
+    """Amend one past verdict; raises vol.Invalid for the caller. A refusal
+    names its reason in `refused`, the same key the action raises."""
+    data = validate_amend({k: v for k, v in payload.items() if k != FIELD_KIND})
+    task_id = data["task_id"]
+    try:
+        name, change, snap = await coordinator.async_amend(
+            task_id, data.get("run"), data["outcome"], data["reason"]
+        )
+    except amend.AmendRefused as err:
+        return web.json_response(
+            {
+                "error": str(err),
+                "refused": err.translation_key,
+                **(err.translation_placeholders or {}),
+            },
+            status=HTTPStatus.BAD_REQUEST,
+        )
+    return web.json_response(
+        {
+            "amended": True,
+            "kind": KIND_AMEND_RUN,
+            **amend.answer(task_id, name, change, snap),
         }
     )
 

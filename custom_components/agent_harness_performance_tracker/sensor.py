@@ -18,6 +18,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 
 from .const import (
+    FIELD_AMENDMENTS,
     FIELD_CHAINS,
     FIELD_CHECK_VERSION,
     FIELD_DURATION,
@@ -120,6 +121,7 @@ def _last_run_attrs(snap: Snapshot) -> dict[str, Any]:
         "turns": run.get(FIELD_TURNS),
         "duration_s": run.get(FIELD_DURATION),
         "recorded_at": run.get(FIELD_RECORDED_AT),
+        "amended": bool(run.get(FIELD_AMENDMENTS)),
     }
 
 

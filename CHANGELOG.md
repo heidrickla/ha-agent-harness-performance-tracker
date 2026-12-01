@@ -2,7 +2,15 @@
 
 Newest first, in the style of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.8.1] - 2026-11-30
+## [0.9.0] - 2026-11-30
+
+### Added
+
+- Amending one past verdict. The `amend_run` action, the webhook (a body with `"kind": "amend_run"`) and `report_run.py --amend <task id> --outcome <outcome> --reason <one line> [--run <run key or recorded_at>]` correct the outcome of one stored run, named by its task id and, when the task has several runs, by its run. The run keeps its place and every earlier outcome: each correction is appended to its `amendments` with the outcome it replaced, the reason and the time, and every figure and gate reads the corrected outcome. The Last run sensor's `amended` attribute says whether the latest run was amended. An unknown task or run, a task with several runs and none named, the same outcome again, and a missing, blank or multi-line reason are refused with nothing written; an amendment never records a run.
+
+### Changed
+
+- Setup and Configure link to the v0.9.0 reporter, which carries `--amend`.
 
 ### Fixed
 

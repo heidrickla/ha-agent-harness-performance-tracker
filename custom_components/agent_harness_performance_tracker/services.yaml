@@ -193,3 +193,33 @@ retag_runs:
       example: '{"2026-09-19T08:47:53.626214+00:00": "ai-research:build"}'
       selector:
         object:
+
+amend_run:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: agent_harness_performance_tracker
+    task_id:
+      required: true
+      example: "ha-management:build"
+      selector:
+        text:
+    run:
+      example: "8108db9db13640ef873ee272"
+      selector:
+        text:
+    outcome:
+      required: true
+      selector:
+        select:
+          options:
+            - pass
+            - partial
+            - fail
+    reason:
+      required: true
+      example: "Verdict given while background agents were still running."
+      selector:
+        text:

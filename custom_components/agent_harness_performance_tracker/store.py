@@ -16,6 +16,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
+from . import amend
 from .const import DOMAIN, MAX_RUN_KEYS
 from .harness_issues import apply_report, report_meta, trim
 
@@ -148,6 +149,17 @@ class RunStore:
         if changed:
             await self._async_save()
         return changed
+
+    async def async_amend_run(
+        self, task_id: str, name: str | None, outcome: str, reason: str, now: str
+    ) -> tuple[str, dict[str, str]]:
+        """Correct the outcome of the one run named, keeping the one it replaced.
+        Answers the run's name and the change; raises amend.AmendRefused, having
+        written nothing, when the task or run is unknown or nothing would change."""
+        run = amend.pick(self._runs, task_id, name)
+        change = amend.apply(run, outcome, reason, now)
+        await self._async_save()
+        return name or amend.run_name(run), change
 
     async def async_apply_harness_report(
         self, report: dict[str, Any], now: str
