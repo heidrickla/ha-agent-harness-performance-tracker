@@ -2518,13 +2518,23 @@ def parse_cursor_slice(path: str, offset: int) -> tuple[dict, int]:
 
 def parse_agy_slice(path: str, offset: int) -> tuple[dict, int]:
     """Antigravity's transcript steps: user input, planner responses and their
-    tool calls. No tokens; the model comes from the hook."""
+    tool calls. No tokens; the model comes from the hook.
+
+    A step's created_at is when it began, to the second, so a turn's steps can
+    share one. The turn ended when its transcript was last written, which ends
+    the span when this slice reaches the file's end."""
     figures = _figures()
     figures["input_tokens"] = figures["output_tokens"] = figures["denials"] = None
+    written = os.stat(long_path(path))
     got = _whole_lines(path, offset)
     if got is None:
         return figures, offset
     data, new_offset = got
+    ended = (
+        datetime.fromtimestamp(written.st_mtime, tz=UTC_ZONE)
+        if new_offset == written.st_size
+        else None
+    )
     first = last = None
     last_text = ""
     for entry in _jsonl(data):
@@ -2552,6 +2562,8 @@ def parse_agy_slice(path: str, offset: int) -> tuple[dict, int]:
             if str(entry.get("content") or "").strip():
                 last_text = str(entry["content"])
     figures["self_verdict"] = self_verdict(last_text)
+    if last and ended and ended > last:
+        last = ended
     _span(figures, first, last)
     return figures, new_offset
 

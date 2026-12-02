@@ -9,7 +9,7 @@ NAME: Final = "Agent Harness Performance Tracker"
 MANUFACTURER: Final = "Lewis Heidrick"
 VERSION: Final = "0.9.0"
 # Setup links to the published reporter artifact, independent of dashboard patches.
-REPORTER_VERSION: Final = "0.9.0"
+REPORTER_VERSION: Final = "0.9.1"
 REPORTER_URL: Final = (
     "https://raw.githubusercontent.com/heidrickla/ha-agent-harness-performance-tracker/"
     f"v{REPORTER_VERSION}/tools/report_run.py"

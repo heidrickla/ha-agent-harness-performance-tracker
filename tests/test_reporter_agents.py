@@ -500,10 +500,52 @@ def test_agy_steps_figures(home):
     assert fig["first_ts"] and fig["last_ts"] and fig["denials"] is None
 
 
+def _stamp(path, iso):
+    t = rr.datetime.fromisoformat(iso).timestamp()
+    os.utime(path, (t, t))
+
+
+def test_agy_turn_lasts_until_its_transcript_is_written(home, posted):
+    """2026-11-30: a 40.69 s turn whose two steps were both created at 23:56:43
+    and whose transcript was written at 23:57:24.374 recorded 0 s."""
+    configure("antigravity")
+    write(str(home / "proj" / "GEMINI.md"), "rules")
+    path = agy_transcript(home)
+    rows = [
+        {**agy_rows()[0], "created_at": "2026-11-30T23:56:43Z"},
+        {**agy_rows()[3], "step_index": 1, "created_at": "2026-11-30T23:56:43Z"},
+    ]
+    jsonl(path, rows)
+    _stamp(path, "2026-11-30T23:57:24.374+00:00")
+    fig, _ = rr.parse_agy_slice(path, 0)
+    assert fig["last_ts"] == "2026-11-30T23:57:24.374000+00:00"
+    assert rr.handle(agy_payload(home, path), "antigravity", "Stop") == ""
+    (run,) = posted
+    assert run["duration_s"] == 41.4
+
+
+def test_agy_span_never_ends_before_its_last_step(home):
+    # A file time behind the steps (a copied file, a clock step) is not the end.
+    path = agy_transcript(home)
+    _stamp(path, "2026-09-29T17:58:00+00:00")
+    fig, _ = rr.parse_agy_slice(path, 0)
+    assert (fig["first_ts"], fig["last_ts"]) == (
+        "2026-09-29T17:58:14+00:00",
+        "2026-09-29T17:58:22+00:00",
+    )
+    # A step still being written: the file's time belongs to it, not this slice.
+    with open(path, "a", encoding="utf-8") as fh:
+        fh.write('{"step_index": 4, "created_at": "2026-09-29T17:59:00Z"')
+    _stamp(path, "2026-09-29T18:10:00+00:00")
+    fig, _ = rr.parse_agy_slice(path, 0)
+    assert fig["last_ts"] == "2026-09-29T17:58:22+00:00"
+
+
 def test_agy_posts_the_agents_verdict_at_once(home, posted):
     configure("antigravity")
     write(str(home / "proj" / "GEMINI.md"), "rules")
     payload = agy_payload(home, agy_transcript(home))
+    _stamp(payload["transcriptPath"], "2026-09-29T17:58:22+00:00")
     assert rr.handle(payload, "antigravity", "Stop") == ""
     (run,) = posted
     assert (run["client"], run["model"], run["verified"]) == (
@@ -511,6 +553,7 @@ def test_agy_posts_the_agents_verdict_at_once(home, posted):
         "gemini-x",
         False,
     )
+    assert run["duration_s"] == 8.0
     assert rr.normalize(payload, "antigravity", "PreToolUse") is None
     # A real file, outside Antigravity's brain directory.
     outside = jsonl(str(home / "t.jsonl"), agy_rows())

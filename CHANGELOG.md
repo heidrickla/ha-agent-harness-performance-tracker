@@ -2,6 +2,12 @@
 
 Newest first, in the style of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- An Antigravity run lasts until its transcript was last written. Antigravity stamps each step with the second it began, so a turn whose steps all began in one second recorded 0 seconds however long it ran, and every turn lost its last step's time. Setup and Configure link to the v0.9.1 reporter.
+
 ## [0.9.0] - 2026-11-30
 
 ### Added
