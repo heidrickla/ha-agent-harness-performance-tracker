@@ -26,11 +26,11 @@ const data = Object.fromEntries(['all', '30d', '90d'].map((range) => [
   range, JSON.parse(execFileSync(python, [join(root, 'tools/dashboard_fixture.py'), '--range', range], { encoding: 'utf8' }))
 ]));
 const moduleText = readFileSync(join(root, 'custom_components/agent_harness_performance_tracker/frontend/harness-performance-panel.js'));
-// Pinned shared theme: airgap-theme 1.3.0, commit ee75007044e0f130697a006ae0c9a933f4bbc73f.
+// Pinned shared theme: airgap-theme 1.3.1, commit 9b34f4deebd581b69ff19d27277ebd65e4270678.
 const themeRoot = join(root, 'custom_components/agent_harness_performance_tracker/frontend/airgap-theme');
 for (const [name, expected] of Object.entries({
-  'theme.css': '484e6eb9221a610e2cc405c250ec088425e1e1ce29425bcf7f9fcc97f3145a5f',
-  'theme.js': 'b01f30781664e373bf6ce09db828aab0318031910d9413259e0cbe4e78b11a2a'
+  'theme.css': 'd42df6a9fc296b34b53c720ca0fabcff5fa08a15aabcd72f21c92e2e032f5467',
+  'theme.js': '546a8e986bd307589e88689639dff87efd591f68b89b162b78e7c1d0d08f7374'
 })) {
   if (createHash('sha256').update(readFileSync(join(themeRoot, name))).digest('hex') !== expected) throw new Error('Shared theme drift: ' + name);
 }
