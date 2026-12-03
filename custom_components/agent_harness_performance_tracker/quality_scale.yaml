@@ -43,9 +43,9 @@ rules:
   docs-actions:
     status: done
     comment: |
-      README "Actions" lists the actions and their responses; "Recording a run"
-      and "The harness report" table every field of record_run and
-      record_harness_report.
+      docs/reference.md "Actions" lists the actions and their responses;
+      docs/reporting.md "Recording a run" and "The harness report" table every
+      field of record_run and record_harness_report.
   docs-conditions:
     status: exempt
     comment: This integration does not provide conditions.
@@ -53,7 +53,7 @@ rules:
   docs-installation-instructions: done
   docs-removal-instructions:
     status: done
-    comment: README "Removing it". async_remove_entry deletes the run log.
+    comment: docs/configuration.md "Removing it". async_remove_entry deletes the run log.
   docs-triggers:
     status: exempt
     comment: |
@@ -97,7 +97,7 @@ rules:
   config-entry-unloading: done
   docs-configuration-parameters:
     status: done
-    comment: README "Configuration" tables every setup field and option; reconfigure is described as the code behaves.
+    comment: docs/configuration.md "Options" tables every setup field and option; reconfigure is described as the code behaves.
   docs-installation-parameters: done
   entity-unavailable:
     status: done
