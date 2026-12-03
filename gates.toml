@@ -1,0 +1,3 @@
+[[gate]]
+name = "lint"
+command = ["sh", "-c", "ruff check . && ruff format --check ."]
