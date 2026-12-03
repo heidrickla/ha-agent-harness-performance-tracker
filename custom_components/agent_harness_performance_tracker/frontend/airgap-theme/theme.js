@@ -1,10 +1,22 @@
-/* airgap-theme 1.2.1
-   Optional helper for theme.css: adds the scan sweep when the page has none, and a light/dark
-   toggle on any [data-theme-toggle] element, and reorders cards in [data-order-key] grids. */
+/* airgap-theme 1.3.0
+   Optional helper for theme.css: adds the scan sweep when the page has none, a dark, light and
+   Home Assistant default cycle on any [data-theme-toggle] element, and reorders cards in
+   [data-order-key] grids. */
 (function () {
   "use strict";
   var KEY = "airgap-theme";
   var root = document.documentElement;
+  // The cycle order; the first is the default for a first visit.
+  var MODES = ["dark", "light", "default"];
+  var NAMES = { dark: "dark", light: "light", default: "Home Assistant default" };
+  var LABELS = { dark: "Dark theme", light: "Light theme", default: "HA default" };
+  // Home Assistant theme variables the default mode reads (theme.css, Home Assistant default).
+  var HA_VARS = ["primary-color", "rgb-primary-color", "text-primary-color", "primary-background-color",
+    "secondary-background-color", "card-background-color", "ha-card-background", "ha-card-border-radius",
+    "ha-card-border-color", "ha-card-box-shadow", "primary-text-color", "rgb-primary-text-color",
+    "secondary-text-color", "rgb-secondary-text-color", "disabled-text-color", "divider-color",
+    "success-color", "warning-color", "error-color", "purple-color", "blue-color", "pink-color",
+    "lime-color", "ha-font-family-body", "primary-font-family"];
 
   // Storage can throw (private windows, blocked site data); the theme then lasts for the page only.
   function load() {
@@ -14,25 +26,74 @@
     try { localStorage.setItem(KEY, v); } catch (e) { /* not remembered */ }
   }
 
-  function get() {
-    return root.getAttribute("data-theme") === "light" ? "light" : "dark";
+  function valid(mode) { return MODES.indexOf(mode) >= 0 ? mode : MODES[0]; }
+  function get() { return valid(root.getAttribute("data-theme")); }
+  function next(mode) { return MODES[(MODES.indexOf(mode) + 1) % MODES.length]; }
+
+  // The Home Assistant frontend around an ingress iframe, when it shares this page's origin.
+  function haFrame() {
+    try {
+      var host = window.parent && window.parent !== window ? window.parent.document.documentElement : null;
+      return host && getComputedStyle(host).getPropertyValue("--primary-color").trim() ? host : null;
+    } catch (e) { return null; }
   }
-  // Paints the theme and labels the toggles; only an explicit choice is saved.
-  function apply(theme) {
-    var t = theme === "light" ? "light" : "dark";
-    root.setAttribute("data-theme", t);
-    var toggles = document.querySelectorAll("[data-theme-toggle]");
-    for (var i = 0; i < toggles.length; i++) {
-      toggles[i].setAttribute("aria-pressed", String(t === "light"));
-      toggles[i].setAttribute("title", t === "light" ? "Switch to dark" : "Switch to light");
+  // An HA panel inherits HA's variables; an ingress iframe does not, so the default mode copies
+  // them from the frontend around it, and follows the frontend's light or dark choice.
+  var haHost = null;
+  var haWatch = null;
+  function adoptHa(on) {
+    if (!root.style) return;
+    for (var i = 0; i < HA_VARS.length; i++) root.style.removeProperty("--" + HA_VARS[i]);
+    root.style.removeProperty("color-scheme");
+    if (haWatch) { haWatch.disconnect(); haWatch = null; }
+    haHost = on ? haFrame() : null;
+    if (!haHost) return;
+    var cs = getComputedStyle(haHost);
+    for (var j = 0; j < HA_VARS.length; j++) {
+      var v = cs.getPropertyValue("--" + HA_VARS[j]).trim();
+      if (v) root.style.setProperty("--" + HA_VARS[j], v);
+    }
+    root.style.setProperty("color-scheme", dark(cs.getPropertyValue("--primary-background-color")) ? "dark" : "light");
+    if (window.MutationObserver) {
+      haWatch = new MutationObserver(function () { adoptHa(true); });
+      haWatch.observe(haHost, { attributes: true, attributeFilter: ["style", "class"] });
     }
   }
-  function set(theme) { apply(theme); save(get()); }
-  function toggle() { set(get() === "light" ? "dark" : "light"); }
+  // Whether a CSS color is dark, read back from a probe in rgb() form.
+  function dark(color) {
+    var probe = document.createElement("i");
+    probe.style.color = color.trim();
+    root.appendChild(probe);
+    var rgb = (getComputedStyle(probe).color.match(/[\d.]+/g) || [255, 255, 255]).map(Number);
+    probe.remove();
+    return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2] < 128;
+  }
+
+  // Paints the theme and labels the toggles with what the next click does; only an explicit
+  // choice is saved.
+  function apply(mode) {
+    var m = valid(mode);
+    root.setAttribute("data-theme", m);
+    adoptHa(m === "default");
+    var to = next(m);
+    var toggles = document.querySelectorAll("[data-theme-toggle]");
+    for (var i = 0; i < toggles.length; i++) {
+      var el = toggles[i];
+      el.removeAttribute("aria-pressed");
+      el.setAttribute("title", "Switch to the " + NAMES[to] + " theme");
+      el.setAttribute("aria-label", "Theme: " + NAMES[m] + ". Switch to the " + NAMES[to] + " theme");
+      el.setAttribute("data-theme-next", to);
+      // A text-only toggle shows the next mode; one with markup (an icon) keeps it.
+      if (!el.children.length) el.textContent = LABELS[to];
+    }
+  }
+  function set(mode) { apply(mode); save(get()); }
+  function toggle() { set(next(get())); }
 
   // Applied before first paint when the script is loaded in <head>.
   var stored = load();
-  if (stored === "light" || stored === "dark") root.setAttribute("data-theme", stored);
+  if (MODES.indexOf(stored) >= 0) root.setAttribute("data-theme", stored);
+  if (get() === "default") adoptHa(true);
 
   function initCardOrder(grid, reset) {
     const key = `airgap.cardOrder.v1.${grid.dataset.orderKey}`;
@@ -305,5 +366,5 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ready);
   else ready();
 
-  window.airgapTheme = { get: get, set: set, toggle: toggle };
+  window.airgapTheme = { get: get, set: set, toggle: toggle, modes: MODES.slice() };
 })();

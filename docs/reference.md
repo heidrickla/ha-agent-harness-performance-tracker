@@ -8,7 +8,7 @@ Open Harness Performance in Home Assistant’s sidebar as an administrator. The 
 
 The page also charts verified results, denials, models, duration, tool calls, tokens and reported cost. Missing measurements stay unknown. Rates divide summed counts; a harness with one run never weighs as much as a harness with a hundred. Weeks begin on Monday in Home Assistant’s time zone, including empty intervening weeks. An oldest-to-newest change includes both sample sizes and describes recorded results rather than attributing the change to the harness alone.
 
-Dark and light themes use the shared Airgap theme, vendored unchanged at version 1.2.1. Smooth chart curves pass through the plotted values without introducing extra peaks. The theme is scoped to the panel, so it does not restyle Home Assistant’s other pages. Data refreshes once a minute while the page is visible and whenever Refresh is pressed. The dashboard only reads the tracker’s retained runs and reports; it changes no run, setting or regression gate.
+The theme button cycles dark, light and Home Assistant default, which follows your Home Assistant theme; the panel remembers the choice and starts dark. The themes are the shared Airgap theme, vendored unchanged at version 1.3.0. Smooth chart curves pass through the plotted values without introducing extra peaks. The theme is scoped to the panel, so it does not restyle Home Assistant’s other pages. Data refreshes once a minute while the page is visible and whenever Refresh is pressed. The dashboard only reads the tracker’s retained runs and reports; it changes no run, setting or regression gate.
 
 ![The agent's sensors and activity after example runs](images/sensors.png)
 

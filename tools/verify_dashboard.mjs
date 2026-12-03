@@ -26,11 +26,11 @@ const data = Object.fromEntries(['all', '30d', '90d'].map((range) => [
   range, JSON.parse(execFileSync(python, [join(root, 'tools/dashboard_fixture.py'), '--range', range], { encoding: 'utf8' }))
 ]));
 const moduleText = readFileSync(join(root, 'custom_components/agent_harness_performance_tracker/frontend/harness-performance-panel.js'));
-// Pinned shared theme: airgap-theme 1.2.1, commit 80d7ebfdbbeb918060a11d268ed9bd4d5eb8482c.
+// Pinned shared theme: airgap-theme 1.3.0, commit ee75007044e0f130697a006ae0c9a933f4bbc73f.
 const themeRoot = join(root, 'custom_components/agent_harness_performance_tracker/frontend/airgap-theme');
 for (const [name, expected] of Object.entries({
-  'theme.css': 'dca3aec14fcd16f26b7366db54b04329eed744d4d89d0b1856a305ac4b02c68d',
-  'theme.js': 'cc23886ccc180713de1cf654253f131fdfe05936e0de5183baa19b5dd6b3a036'
+  'theme.css': '484e6eb9221a610e2cc405c250ec088425e1e1ce29425bcf7f9fcc97f3145a5f',
+  'theme.js': 'b01f30781664e373bf6ce09db828aab0318031910d9413259e0cbe4e78b11a2a'
 })) {
   if (createHash('sha256').update(readFileSync(join(themeRoot, name))).digest('hex') !== expected) throw new Error('Shared theme drift: ' + name);
 }
@@ -109,9 +109,39 @@ try {
     await page.keyboard.press('Escape');
     check(await page.evaluate(() => panel.shadowRoot.querySelector('.tip').hidden), width + ': keyboard dismiss');
     await page.screenshot({ path: join(output, String(width) + '-dark.png'), fullPage: true });
-    await page.evaluate(() => panel._toggleTheme());
-    check(await page.evaluate(() => panel.shadowRoot.querySelector('.wrap').dataset.theme === 'light'), width + ': light theme');
+    // The toggle cycles dark, light and Home Assistant default, naming the next mode.
+    const theme = () => page.evaluate(() => {
+      const wrap = panel.shadowRoot.querySelector('.wrap'), button = panel.shadowRoot.querySelector('[data-theme-next]');
+      return { mode: wrap.dataset.theme, text: button.textContent, title: button.title, pressed: button.hasAttribute('aria-pressed') };
+    });
+    const clickTheme = () => page.evaluate(() => panel.shadowRoot.querySelector('[data-theme-next]').click());
+    let t = await theme();
+    check(t.mode === 'dark' && t.text === 'Light theme' && t.title === 'Switch to the light theme' && !t.pressed, width + ': dark first, toggle names light');
+    await clickTheme();
+    t = await theme();
+    check(t.mode === 'light' && t.text === 'HA default' && t.title === 'Switch to the Home Assistant default theme', width + ': light theme');
     await page.screenshot({ path: join(output, String(width) + '-light.png'), fullPage: true });
+    await clickTheme();
+    t = await theme();
+    check(t.mode === 'default' && t.text === 'Dark theme' && t.title === 'Switch to the dark theme', width + ': Home Assistant default theme');
+    check(await page.evaluate(() => {
+      const wrap = panel.shadowRoot.querySelector('.wrap'), labels = [...panel.shadowRoot.querySelectorAll('.eyebrow, .eff .k, .card h2')].map((x) => getComputedStyle(x));
+      return getComputedStyle(wrap).backgroundColor === 'rgb(250, 250, 250)' && getComputedStyle(panel.shadowRoot.querySelector('.scan')).display === 'none'
+        && labels.length > 3 && labels.every((x) => x.textTransform === 'none' && !x.fontFamily.includes('monospace'));
+    }), width + ': default mode uses Home Assistant fallbacks without sweep or mono labels');
+    await page.screenshot({ path: join(output, String(width) + '-default.png'), fullPage: true });
+    check(await page.evaluate(() => {
+      document.documentElement.style.cssText = '--primary-background-color:rgb(17, 24, 32);--primary-text-color:rgb(225, 225, 225);--ha-font-family-body:Verdana';
+      panel.hass = { ...panel.hass, themes: { darkMode: true } };
+      const wrap = getComputedStyle(panel.shadowRoot.querySelector('.wrap'));
+      const ok = wrap.backgroundColor === 'rgb(17, 24, 32)' && wrap.color === 'rgb(225, 225, 225)' && wrap.fontFamily.includes('Verdana') && wrap.colorScheme === 'dark';
+      document.documentElement.style.cssText = '';
+      return ok;
+    }), width + ': default mode follows the inherited Home Assistant theme');
+    check(await page.evaluate(() => document.createElement('agent-harness-performance-panel').shadowRoot.querySelector('.wrap').dataset.theme === 'default'), width + ': the chosen theme is remembered');
+    await clickTheme();
+    t = await theme();
+    check(t.mode === 'dark' && t.text === 'Light theme', width + ': cycle returns to dark');
     await page.evaluate(() => [...panel.shadowRoot.querySelectorAll('button')].find((x) => x.textContent.startsWith('30 days')).click());
     await page.waitForFunction(() => panel._data.range === '30d' && !panel._loading);
     check(await page.evaluate(() => panel._data.range === '30d'), width + ': range uses API');

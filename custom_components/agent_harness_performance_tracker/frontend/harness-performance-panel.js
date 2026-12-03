@@ -2,7 +2,8 @@
 // The shared Airgap stylesheet is vendored unchanged; selectors are scoped to this shadow root.
 const themeResponse = await fetch(new URL("./airgap-theme/theme.css", import.meta.url));
 if (!themeResponse.ok) throw new Error("The shared dashboard theme could not be loaded.");
-const AIRGAP_CSS = (await themeResponse.text()).replaceAll(":root", ":host").replace(/\bbody\b/g, ".wrap").replace(/\bhtml\b/g, ":host");
+// Element selectors only: a hyphen before the word marks a name such as --ha-font-family-body.
+const AIRGAP_CSS = (await themeResponse.text()).replaceAll(":root", ":host").replace(/(?<![\w-])body\b/g, ".wrap").replace(/(?<![\w-])html\b/g, ":host");
 
 const STYLE = `
 :host{display:block;height:100%;overflow-y:auto;-webkit-overflow-scrolling:touch}
@@ -20,7 +21,7 @@ button:disabled{opacity:.55;cursor:default}
 .actions{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
 .tiles{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px}.tiles>.tile{grid-column:span 2}
 .tile{padding:16px 18px;display:flex;flex-direction:row;gap:12px;align-items:center;min-width:0}
-.tile .k{color:var(--faint);font-size:.72rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase}.tile .v{font-size:1.6rem;font-weight:700;letter-spacing:-.04em;line-height:1.15;font-variant-numeric:tabular-nums}
+.tile .v{font-size:1.6rem;font-weight:700;letter-spacing:-.04em;line-height:1.15;font-variant-numeric:tabular-nums}
 .tile .sub{color:var(--muted);font-size:.78rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tile .txt{min-width:0;flex:1}.tile .ico{display:none}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}.grid>*{grid-column:auto}
@@ -35,12 +36,12 @@ button:disabled{opacity:.55;cursor:default}
 .sw{display:inline-block;width:10px;height:10px;border-radius:3px;flex:none}
 .hatchsw{background:repeating-linear-gradient(135deg,var(--s4) 0 2px,transparent 2px 5px);box-shadow:inset 0 0 0 1px var(--s4)}
 .seg{display:inline-flex;flex-wrap:wrap;background:var(--sunken);border:1px solid var(--line);border-radius:var(--r-pill);padding:3px;gap:3px;margin-top:0}
-.seg button{border:0;background:transparent;border-radius:var(--r-pill);padding:5px 11px;color:var(--dim);font-size:var(--fs-xs)}.seg button[aria-pressed=true]{background:rgba(var(--cyan-rgb),.14);color:var(--cyan);box-shadow:inset 0 0 0 1px var(--line2),0 0 12px rgba(var(--cyan-rgb),.12)}
+.seg button{border:0;background:transparent;border-radius:var(--r-pill);padding:5px 11px;color:var(--dim);font-size:var(--fs-xs)}.seg button[aria-pressed=true]{background:rgba(var(--cyan-rgb),.14);color:var(--cyan);box-shadow:inset 0 0 0 1px var(--line2),0 0 12px rgba(var(--cyan-rgb),calc(.12*var(--glow)))}
 .seg b{font-weight:600;margin-left:4px;color:var(--text)}
 .plot{display:block;border-radius:8px;touch-action:pan-y;position:relative}.plot svg{display:block;max-width:100%}
 .plot text{fill:var(--muted);font-size:11px}.plot .grid line{stroke:var(--line)}.plot .axis{stroke:var(--line)}
 .plot circle[tabindex]:focus-visible,.plot g[tabindex]:focus-visible{outline:3px solid var(--s1);outline-offset:2px}
-.series-line{filter:drop-shadow(0 0 3px currentColor)}
+.series-line{filter:drop-shadow(0 0 3px color-mix(in srgb,currentColor calc(100%*var(--glow)),transparent))}
 .cur{pointer-events:none}.cur line{stroke:var(--faint);stroke-dasharray:3 3}
 .bars{display:grid;gap:7px}.brow{display:grid;grid-template-columns:minmax(6rem,11rem) 1fr 3rem;gap:10px;align-items:center;font-size:.84rem;border-radius:6px;padding:1px 4px;margin:0 -4px}
 .brow:hover,.brow:focus-visible{background:var(--hover)}.brow .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.brow .t{text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
@@ -55,6 +56,7 @@ button:disabled{opacity:.55;cursor:default}
 box-shadow:0 6px 18px rgba(0,0,0,.35);max-width:22rem;white-space:pre-line}.tip b{display:block}.tip span{display:flex;gap:6px;align-items:center}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .err{border-color:var(--crit)}
+[data-theme=default] :is(.eyebrow,.eff .k){font-family:var(--sans);letter-spacing:0;text-transform:none}
 @media (max-width:1100px){.tile .ico{display:none}}
 @media (max-width:900px){.tiles>.tile{grid-column:span 4}.grid{grid-template-columns:minmax(0,1fr)}.effgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:640px){.wrap{padding:14px}.tiles>.tile{grid-column:span 6}.tile{padding:12px}.tile .ico{display:none}.tile .v{font-size:1.5rem}.card{padding:16px}.brow{grid-template-columns:minmax(5rem,8rem) 1fr 2.4rem}.top{align-items:flex-start}}
@@ -63,6 +65,11 @@ box-shadow:0 6px 18px rgba(0,0,0,.35);max-width:22rem;white-space:pre-line}.tip 
 `;
 
 const THEME_KEY = "agent-harness-performance-theme";
+// The airgap-theme toggle's cycle, names and labels; the first mode is the first-visit default.
+const THEMES = ["dark", "light", "default"];
+const THEME_NAMES = { dark: "dark", light: "light", default: "Home Assistant default" };
+const THEME_LABELS = { dark: "Dark theme", light: "Light theme", default: "HA default" };
+const nextTheme = (mode) => THEMES[(THEMES.indexOf(mode) + 1) % THEMES.length];
 const API_PATH = "agent_harness_performance_tracker/dashboard";
 const RANGES = [["all", "All history"], ["90d", "90 days"], ["30d", "30 days"]];
 const AGENT_COLORS = ["--s1", "--s2", "--s3", "--s5", "--s4", "--s6"];
@@ -426,9 +433,9 @@ class AgentHarnessPerformancePanel extends HTMLElement {
     this._seq = 0;
     this._observers = [];
     this.previewLabel = "";
-    let theme = "dark";
-    try { theme = localStorage.getItem(THEME_KEY) || "dark"; } catch (_e) { /* storage blocked: default */ }
-    this._theme = theme === "light" ? "light" : "dark";
+    let theme = null;
+    try { theme = localStorage.getItem(THEME_KEY); } catch (_e) { /* storage blocked: default */ }
+    this._theme = THEMES.includes(theme) ? theme : THEMES[0];
     this.attachShadow({ mode: "open" });
     this._skeleton();
     // HA can assign panel inputs before its lazy module defines this element.
@@ -445,6 +452,7 @@ class AgentHarnessPerformancePanel extends HTMLElement {
     const first = !this._hass;
     this._hass = hass;
     if (this._menu) this._menu.hass = hass;
+    if (this._wrap) this._renderScheme();
     if (first && this.isConnected) this.load();
   }
   get hass() { return this._hass; }
@@ -502,12 +510,21 @@ class AgentHarnessPerformancePanel extends HTMLElement {
   }
 
   _renderTheme() {
+    const next = nextTheme(this._theme);
     this._wrap.setAttribute("data-theme", this._theme);
-    this._themeBtn.textContent = this._theme === "dark" ? "Light" : "Dark";
-    this._themeBtn.setAttribute("aria-label", `Switch to ${this._theme === "dark" ? "light" : "dark"} theme`);
+    this._themeBtn.textContent = THEME_LABELS[next];
+    this._themeBtn.title = `Switch to the ${THEME_NAMES[next]} theme`;
+    this._themeBtn.setAttribute("aria-label", `Theme: ${THEME_NAMES[this._theme]}. Switch to the ${THEME_NAMES[next]} theme`);
+    this._themeBtn.dataset.themeNext = next;
+    this._renderScheme();
+  }
+  // The default mode paints with the HA variables the panel inherits; HA's dark flag picks the native controls' scheme.
+  _renderScheme() {
+    const dark = this._hass && this._hass.themes ? this._hass.themes.darkMode : undefined;
+    this._wrap.style.colorScheme = this._theme === "default" && dark !== undefined ? (dark ? "dark" : "light") : "";
   }
   _toggleTheme() {
-    this._theme = this._theme === "dark" ? "light" : "dark";
+    this._theme = nextTheme(this._theme);
     try { localStorage.setItem(THEME_KEY, this._theme); } catch (_e) { /* storage blocked */ }
     this._renderTheme();
   }
