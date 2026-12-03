@@ -63,7 +63,7 @@ Options (Configure): runs to confirm a harness version (10), regression toleranc
 | Actions | `set_baseline`, `remove_runs`, `retag_runs`, `amend_run` | Pin a baseline, correct stored runs |
 | Events | `agent_harness_performance_tracker_run_recorded`, `_harness_report`, `_regression` | Fire on each run, each report, and when a gate turns on |
 
-Admin only: a user who is not an administrator cannot open it. The webhook address is the reporter's only credential; diagnostics redact it.
+The sidebar page and the figures behind it are for administrators only. The actions are open to every user. The webhook address is the reporter's only credential; diagnostics redact it.
 
 ## Example
 
