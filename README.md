@@ -4,6 +4,19 @@ A Home Assistant integration that records each run an AI coding agent reports, g
 
 A harness is everything around a frozen model: the rules files, the hooks, the skills, the settings, the prompts. The integration is a preserve-and-extend gate for it: a harness change has to improve something without breaking what already worked. The idea comes from Salesforce's DarwinX work, where harness changes alone took an agent from 43.5% to 93% task completion.
 
+![The Harness Performance dashboard comparing two agents: weekly pass rates, outcomes, harness trend, denials, effort and cost](docs/images/dashboard.png)
+
+## Quick start
+
+| Step | Do |
+|---|---|
+| 1 | In HACS, add `https://github.com/heidrickla/ha-agent-harness-performance-tracker` as an Integration, download it and restart Home Assistant (details under Installation). |
+| 2 | Settings, Devices & services, Add integration, Agent Harness Performance Tracker: choose the agent program and press Submit. |
+| 3 | On the agent's machine run the command the last screen shows: `python report_run.py --setup --webhook https://ha.example.com:8123/api/webhook/<id>`. |
+| 4 | After a piece of work, `python report_run.py --agent claude_code --outcome pass` reports one run. The Runs sensor rises by one and Last run reads Pass. |
+
+Requirements: Home Assistant 2026.3.0 or newer, administrator access for the sidebar page, and Python 3 on each machine that reports runs.
+
 ## Dashboard
 
 Open Harness Performance in Home Assistant’s sidebar as an administrator. The page compares all loaded agents with weekly pass rates, a rolling four-week view, outcome and run-volume charts, and a smooth harness trend. The trend combines successive whole versions into groups of at least 100 runs when enough history exists; a small final group joins the preceding group. Show versions opens the individual version points, sized by run count, without connecting lines. Filters show all retained history, the last 90 days or the last 30 days. Hover, tap or use the arrow keys for counts and dates.
@@ -13,6 +26,8 @@ The page also charts verified results, denials, models, duration, tool calls, to
 Dark and light themes use the shared Airgap theme, vendored unchanged at version 1.2.1. Smooth chart curves pass through the plotted values without introducing extra peaks. The theme is scoped to the panel, so it does not restyle Home Assistant’s other pages. Data refreshes once a minute while the page is visible and whenever Refresh is pressed. The dashboard only reads the tracker’s retained runs and reports; it changes no run, setting or regression gate.
 
 ## Screenshots
+
+The dashboard is shown at the top of this page, built from example runs.
 
 ![The Add an agent setup screen with Claude Code chosen](docs/images/setup.png)
 
@@ -429,3 +444,11 @@ Then delete `~/.config/ha-harness-tracker.json` and `~/.config/ha-harness-tracke
 ## Licence
 
 MIT. See `LICENSE`.
+
+## More
+
+| Topic | Where |
+|---|---|
+| Contributing and local checks | [docs/contributing.md](docs/contributing.md) |
+| Reporting a vulnerability | [SECURITY.md](SECURITY.md) |
+| Release history | [CHANGELOG.md](CHANGELOG.md) |
