@@ -6,7 +6,11 @@ rules:
       Every action, record_harness_report among them, is registered in
       async_setup, not per entry, so a call
       while the entry is unloaded gets a translated refusal instead of
-      "action not found".
+      "action not found". set_baseline, remove_runs, retag_runs and
+      amend_run change stored history and register with
+      async_register_admin_service: a non-admin user is refused with
+      Unauthorized, an automation passes. record_run and
+      record_harness_report are open to every user.
   appropriate-polling:
     status: exempt
     comment: |

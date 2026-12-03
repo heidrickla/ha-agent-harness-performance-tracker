@@ -255,7 +255,7 @@
     },
     "set_baseline": {
       "name": "Set baseline",
-      "description": "Pins the harness version the current one is measured against. Leave the version empty to unpin and let the most recent confirmed version before the current one be the baseline again.",
+      "description": "Pins the harness version the current one is measured against. Leave the version empty to unpin and let the most recent confirmed version before the current one be the baseline again. Administrators only.",
       "fields": {
         "config_entry_id": {
           "name": "Agent",
@@ -269,7 +269,7 @@
     },
     "remove_runs": {
       "name": "Remove runs",
-      "description": "Removes the named runs from the agent's run log, such as a test or a misattributed run, and recomputes the figures. All named runs must exist, or none is removed. The response holds each removed run, so one removed by mistake can be recorded again.",
+      "description": "Removes the named runs from the agent's run log, such as a test or a misattributed run, and recomputes the figures. All named runs must exist, or none is removed. The response holds each removed run, so one removed by mistake can be recorded again. Administrators only.",
       "fields": {
         "config_entry_id": {
           "name": "Agent",
@@ -287,7 +287,7 @@
     },
     "retag_runs": {
       "name": "Retag runs",
-      "description": "Gives each named run a new task id, such as a run filed under the wrong task, and recomputes the figures. All named runs must exist, or none is changed. The response holds each change with the task id it replaced.",
+      "description": "Gives each named run a new task id, such as a run filed under the wrong task, and recomputes the figures. All named runs must exist, or none is changed. The response holds each change with the task id it replaced. Administrators only.",
       "fields": {
         "config_entry_id": {
           "name": "Agent",
@@ -301,7 +301,7 @@
     },
     "amend_run": {
       "name": "Amend run",
-      "description": "Corrects the outcome of one past run, such as a verdict given before the work had finished, and recomputes the figures. The run keeps each outcome it had and the reason for each change; no run is added. A task with several runs needs the run named.",
+      "description": "Corrects the outcome of one past run, such as a verdict given before the work had finished, and recomputes the figures. The run keeps each outcome it had and the reason for each change; no run is added. A task with several runs needs the run named. Administrators only.",
       "fields": {
         "config_entry_id": {
           "name": "Agent",

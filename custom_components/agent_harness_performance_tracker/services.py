@@ -3,7 +3,8 @@ amend runs.
 
 Registered at component setup, not per entry, so an automation calling one
 while the entry is unloaded gets a translated refusal; an unregistered action
-would answer "action not found".
+would answer "action not found". Recording a run or a harness report is open
+to every user; the four that change stored history are for administrators.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from homeassistant.core import (
 )
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util.json import JsonValueType
 
 from . import amend
@@ -221,47 +223,36 @@ async def _amend_run(call: ServiceCall) -> ServiceResponse:
     return cast("dict[str, JsonValueType]", amend.answer(task_id, name, change, snap))
 
 
+# Recording is open to every user. The four actions that change stored history
+# are for administrators; a call with no user (an automation, a script) passes.
+_OPEN = (
+    (SERVICE_RECORD_RUN, _record_run, RECORD_SCHEMA),
+    (SERVICE_RECORD_HARNESS_REPORT, _record_harness_report, REPORT_SCHEMA),
+)
+_ADMIN = (
+    (SERVICE_SET_BASELINE, _set_baseline, BASELINE_SCHEMA),
+    (SERVICE_REMOVE_RUNS, _remove_runs, REMOVE_SCHEMA),
+    (SERVICE_RETAG_RUNS, _retag_runs, RETAG_SCHEMA),
+    (SERVICE_AMEND_RUN, _amend_run, AMEND_SCHEMA),
+)
+
+
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
-    hass.services.async_register(
-        DOMAIN,
-        SERVICE_RECORD_RUN,
-        _record_run,
-        schema=RECORD_SCHEMA,
-        supports_response=SupportsResponse.OPTIONAL,
-    )
-    hass.services.async_register(
-        DOMAIN,
-        SERVICE_RECORD_HARNESS_REPORT,
-        _record_harness_report,
-        schema=REPORT_SCHEMA,
-        supports_response=SupportsResponse.OPTIONAL,
-    )
-    hass.services.async_register(
-        DOMAIN,
-        SERVICE_SET_BASELINE,
-        _set_baseline,
-        schema=BASELINE_SCHEMA,
-        supports_response=SupportsResponse.OPTIONAL,
-    )
-    hass.services.async_register(
-        DOMAIN,
-        SERVICE_REMOVE_RUNS,
-        _remove_runs,
-        schema=REMOVE_SCHEMA,
-        supports_response=SupportsResponse.OPTIONAL,
-    )
-    hass.services.async_register(
-        DOMAIN,
-        SERVICE_RETAG_RUNS,
-        _retag_runs,
-        schema=RETAG_SCHEMA,
-        supports_response=SupportsResponse.OPTIONAL,
-    )
-    hass.services.async_register(
-        DOMAIN,
-        SERVICE_AMEND_RUN,
-        _amend_run,
-        schema=AMEND_SCHEMA,
-        supports_response=SupportsResponse.OPTIONAL,
-    )
+    for name, handler, schema in _OPEN:
+        hass.services.async_register(
+            DOMAIN,
+            name,
+            handler,
+            schema=schema,
+            supports_response=SupportsResponse.OPTIONAL,
+        )
+    for name, handler, schema in _ADMIN:
+        async_register_admin_service(
+            hass,
+            DOMAIN,
+            name,
+            handler,
+            schema=schema,
+            supports_response=SupportsResponse.OPTIONAL,
+        )

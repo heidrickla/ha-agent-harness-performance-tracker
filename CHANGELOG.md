@@ -6,6 +6,7 @@ Newest first, in the style of [Keep a Changelog](https://keepachangelog.com/en/1
 
 ### Fixed
 
+- `set_baseline`, `remove_runs`, `retag_runs` and `amend_run` are for administrators only: a call from a user who is not an administrator is refused with `Unauthorized`; an automation or script, which calls with no user, is still allowed. `record_run` and `record_harness_report` stay open to every user, and the webhook is unchanged.
 - An Antigravity run lasts until its transcript was last written. Antigravity stamps each step with the second it began, so a turn whose steps all began in one second recorded 0 seconds however long it ran, and every turn lost its last step's time. Setup and Configure link to the v0.9.1 reporter.
 
 ### Changed
