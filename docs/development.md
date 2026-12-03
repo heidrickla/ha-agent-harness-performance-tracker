@@ -1,4 +1,4 @@
-# Contributing
+# Development
 
 Issues and pull requests are welcome on GitHub. Open an issue first for a change that alters a sensor, the gate or the reporter's command line.
 

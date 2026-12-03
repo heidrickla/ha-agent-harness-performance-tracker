@@ -328,7 +328,7 @@ Exit 0 means recorded, 1 refused by Home Assistant, 2 bad arguments. The hook ne
 
 Registrations run the copy in `~/.config/ha-harness-tracker/`: Claude Code and Codex run it with no arguments and it identifies the client from the payload; the other six run `report_run.py --hook <program> [<event>]`. Paths follow `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`, `CLINE_DIR`, `CLINE_DATA_DIR`, `XDG_CONFIG_HOME` and `XDG_DATA_HOME`. On Windows, transcripts past 259 characters of path are read with the long-path prefix. Codex asks for new hooks to be trusted with `/hooks`; the others load them at the next session.
 
-A payload is handled only when it comes from the program the hook was registered for: its fields have that program's shape and its transcript lies in that program's store. Cursor, Copilot and Continue also run Claude Code's hooks; those payloads are left alone, so nothing is recorded twice or under the wrong agent. A program with no webhook of its own in the local config records nothing; the 0.3 layout's top-level webhook is Claude Code's.
+A payload is handled only when it comes from the program the hook was registered for: its fields have that program's shape and its transcript lies in that program's store. Cursor, Copilot and Continue also run Claude Code's hooks; those payloads are left alone, so nothing is recorded twice or under the wrong agent. A program with no webhook of its own in the local config records nothing; a top-level `webhook_url` is Claude Code's.
 
 | Step | Who | What |
 |---|---|---|
@@ -413,7 +413,7 @@ The regression event fires on the transition only; the repair issue stays until 
 - Task ids are the reporter's. Two reporters naming the same job differently are two tasks.
 - Cost is summed from what reporters send; nothing is looked up.
 - Runs older than the retention are gone from the store. The recorder keeps the sensor history.
-- Versions from fingerprint schema 1 and 2 are different hashes of different inputs, so a reporter upgrade starts a new version.
+- A reporter that computes the version from different inputs starts a new version; `fingerprint_schema` names how each run's version was computed.
 
 ## Troubleshooting
 
@@ -449,6 +449,6 @@ MIT. See `LICENSE`.
 
 | Topic | Where |
 |---|---|
-| Contributing and local checks | [docs/contributing.md](docs/contributing.md) |
+| Development and local checks | [docs/development.md](docs/development.md) |
 | Reporting a vulnerability | [SECURITY.md](SECURITY.md) |
 | Release history | [CHANGELOG.md](CHANGELOG.md) |
