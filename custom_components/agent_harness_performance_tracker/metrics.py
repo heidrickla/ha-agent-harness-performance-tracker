@@ -26,7 +26,12 @@ the pass rate over shared tasks drops by more than the noise floor with at least
 two recent runs failing tasks that passed before, or denials per 100 tool calls
 rise by DENIALS_RISE or more.
 
-Both gates judge matched figures only. The improvement shown to a person falls
+Both gates judge settled runs only. A partial is work not finished: the next run on
+its task replaces it, and a task whose latest run is partial is open, judged by
+neither gate until a pass or a fail settles it. The success rates shown still count
+a partial as not passed.
+
+They also judge matched figures only. The improvement shown to a person falls
 back, in order, from the baseline's shared tasks to the window's shared tasks
 to the window's plain pass rates, and names which one it is: task ids rarely
 repeat across versions, so a matched figure alone is nearly always empty.
@@ -54,6 +59,7 @@ from .const import (
     FIELD_TOOL_CALLS,
     FIELD_TURNS,
     FIELD_VERIFIED,
+    OUTCOME_PARTIAL,
     OUTCOME_PASS,
 )
 
@@ -218,11 +224,31 @@ def solved_tasks(runs: list[dict[str, Any]], version: str) -> set[str]:
     }
 
 
+def settled(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The runs a gate may judge: no partial, and no run of a task left open.
+
+    A partial is replaced by the next run on its task; a task whose latest run is
+    partial is open until a pass or a fail settles it.
+    """
+    latest = {
+        str(r[FIELD_TASK_ID]): r.get(FIELD_OUTCOME)
+        for r in runs
+        if r.get(FIELD_TASK_ID)
+    }
+    open_tasks = {t for t, outcome in latest.items() if outcome == OUTCOME_PARTIAL}
+    return [
+        r
+        for r in runs
+        if r.get(FIELD_OUTCOME) != OUTCOME_PARTIAL
+        and str(r.get(FIELD_TASK_ID)) not in open_tasks
+    ]
+
+
 def latest_outcome_by_task(runs: list[dict[str, Any]], version: str) -> dict[str, str]:
-    """The most recent outcome per task id on this version."""
+    """The most recent settled outcome per task id on this version."""
     latest: dict[str, str] = {}
-    for r in runs:
-        if r.get(FIELD_TASK_ID) and str(r[FIELD_HARNESS]) == version:
+    for r in settled([r for r in runs if str(r[FIELD_HARNESS]) == version]):
+        if r.get(FIELD_TASK_ID):
             latest[str(r[FIELD_TASK_ID])] = str(r.get(FIELD_OUTCOME))
     return latest
 
@@ -230,10 +256,11 @@ def latest_outcome_by_task(runs: list[dict[str, Any]], version: str) -> dict[str
 def regressions(
     runs: list[dict[str, Any]], baseline: str | None, current: str | None
 ) -> list[str]:
-    """Tasks the baseline solved whose latest run on the current version failed.
+    """Tasks the baseline solved whose latest settled run on the current version failed.
 
     This is the per-task half of preserve-and-extend: a higher aggregate pass
-    rate does not excuse breaking something that used to work.
+    rate does not excuse breaking something that used to work. An open task is
+    not failed yet.
     """
     if not baseline or not current or baseline == current:
         return []
@@ -247,7 +274,8 @@ def regressions(
 def shared_rates(
     before: list[dict[str, Any]], after: list[dict[str, Any]]
 ) -> tuple[float, float, int] | None:
-    """Mean per-task pass rates, with equal weight for every shared task id."""
+    """Mean settled pass rate per shared task id, each task weighted equally."""
+    before, after = settled(before), settled(after)
 
     def tasks(rs: list[dict[str, Any]]) -> set[str]:
         return {str(r[FIELD_TASK_ID]) for r in rs if r.get(FIELD_TASK_ID)}
@@ -312,7 +340,8 @@ MIN_WORSE_RUNS = 2
 
 
 def worse_runs(before: list[dict[str, Any]], after: list[dict[str, Any]]) -> int:
-    """Runs in `after` that did not pass, on a task that passed in `before`."""
+    """Settled runs in `after` that did not pass, on a task that passed in `before`."""
+    before, after = settled(before), settled(after)
     passed = {
         str(r[FIELD_TASK_ID])
         for r in before

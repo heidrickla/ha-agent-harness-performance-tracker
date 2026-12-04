@@ -277,7 +277,7 @@ async def test_retag_runs_refiles_a_run_and_the_gate_follows(
         hass,
         config_entry.entry_id,
         harness="v2",
-        outcome="partial",
+        outcome="fail",
         task_id="x",
         run_key="k",
     )
@@ -312,7 +312,7 @@ async def test_retag_runs_refiles_a_run_and_the_gate_follows(
         == "off"
     )
     # Nothing else about the runs changes, and the retag survives a reload.
-    assert [r["outcome"] for r in store.runs[-2:]] == ["partial", "pass"]
+    assert [r["outcome"] for r in store.runs[-2:]] == ["fail", "pass"]
     await hass.config_entries.async_reload(config_entry.entry_id)
     await hass.async_block_till_done()
     assert [r["task_id"] for r in config_entry.runtime_data.store.runs[-2:]] == [

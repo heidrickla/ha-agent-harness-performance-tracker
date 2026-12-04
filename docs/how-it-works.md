@@ -10,9 +10,9 @@ A version is confirmed once it has `min_runs` runs on it (default 10). The basel
 | Half | Fires when |
 |---|---|
 | Aggregate | The current version is confirmed and its mean per-task success rate is more than `tolerance` points (default 5) below the baseline's, with equal weight for each shared task id. Off when they share no task, and off when the model most runs reported differs between the two versions. |
-| Per task | A task id that passed on the baseline has its latest run on the current version fail. Fires before the current version is confirmed: one broken task is evidence on its own. |
+| Per task | A task id that passed on the baseline has its latest settled run on the current version fail. Fires before the current version is confirmed: one broken task is evidence on its own. |
 
-Both halves judge only task ids both versions ran; the window fallback on Improvement over baseline is shown and never gated. Both halves need a baseline. Until a version other than the current one has `min_runs` runs, there is no baseline and the gate stays off; pin a version with `set_baseline` to start measuring sooner. One bad run on a fresh version never trips the aggregate half: a lucky or unlucky rollout is exploration, and a version earns a verdict only after confirmation.
+Both halves judge settled runs only. A partial is work not finished: the next run on its task replaces it, and a task whose latest run is partial is open, judged by neither half until a pass or a fail settles it. Both halves judge only task ids both versions ran; the window fallback on Improvement over baseline is shown and never gated. Both halves need a baseline. Until a version other than the current one has `min_runs` runs, there is no baseline and the gate stays off; pin a version with `set_baseline` to start measuring sooner. One bad run on a fresh version never trips the aggregate half: a lucky or unlucky rollout is exploration, and a version earns a verdict only after confirmation.
 
 ### The window gate
 
@@ -23,7 +23,7 @@ A harness edited several times a day never gives one version `min_runs` runs, so
 | The mean per-task success rate drops by more than max(`tolerance`, 150 / `window`) points, with equal weight for each shared task id, and two or more recent runs failed a task that passed in the window before | The model most runs reported differs between the windows |
 | Denials per 100 tool calls rise by 1.0 or more, with at least 100 calls on each side. Counted per 100 calls because one long span raises a per-run count | |
 
-Nothing is compared until there are twice `window` runs. Raw success rates still count every run; the comparison averages task rates so repeat frequency does not change it. The repair issue lists the versions in the window and the recurring denial classes.
+Nothing is compared until there are twice `window` runs. The window judges settled runs too, each window on its own. Raw success rates still count every run, a partial as not passed; the comparison averages task rates so repeat frequency does not change it. The repair issue lists the versions in the window and the recurring denial classes.
 
 ## Harness issues
 

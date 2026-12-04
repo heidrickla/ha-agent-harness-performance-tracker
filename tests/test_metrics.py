@@ -184,8 +184,8 @@ def test_snapshot_compares_only_the_shared_tasks():
 
 
 def test_snapshot_task_frequency_changes_are_neutral():
-    before = [run("v1", task="easy")] * 9 + [run("v1", "partial", task="hard")]
-    after = [run("v2", task="easy")] + [run("v2", "partial", task="hard")] * 9
+    before = [run("v1", task="easy")] * 9 + [run("v1", "fail", task="hard")]
+    after = [run("v2", task="easy")] + [run("v2", "fail", task="hard")] * 9
     snap = metrics.snapshot(before + after, "v1", 10, 5.0)
     assert snap.baseline.pass_rate == 90.0 and snap.current.pass_rate == 10.0
     assert metrics.shared_rates(before, after) == (50.0, 50.0, 2)
@@ -247,7 +247,7 @@ def test_window_needs_twice_its_size_before_comparing():
 
 def test_window_one_bad_run_is_noise_two_are_a_regression():
     one = metrics.window(
-        _passes(10) + _passes(9) + [run("v", "partial", task="t")], 10, 5.0
+        _passes(10) + _passes(9) + [run("v", "fail", task="t")], 10, 5.0
     )
     assert one.improvement == -10.0 and one.regressed is False
     two = metrics.window(
@@ -267,15 +267,15 @@ def test_window_floor_follows_the_tolerance_when_that_is_wider():
 def test_window_task_frequency_changes_preserve_raw_statistics():
     prior = (
         _passes(3, task="easy")
-        + [run("v", "partial", task="hard")]
+        + [run("v", "fail", task="hard")]
         + _passes(4, task="prior-only")
-        + [run("v", "partial", task="prior-only")] * 2
+        + [run("v", "fail", task="prior-only")] * 2
     )
     recent = [
         *_passes(1, task="easy"),
-        run("v", "partial", task="hard"),
+        run("v", "fail", task="hard"),
         *_passes(7, task="recent-only"),
-        run("v", "partial", task="recent-only"),
+        run("v", "fail", task="recent-only"),
     ]
     w = metrics.window(prior + recent, 10, 5.0)
     assert w.prior.pass_rate == 70.0 and w.recent.pass_rate == 80.0
@@ -292,14 +292,15 @@ def test_window_task_frequency_changes_preserve_raw_statistics():
 
 def test_window_a_single_run_on_a_shared_task_is_noise():
     # Codex, 2026-10-27: two passes before, one partial after, read as -100 points.
+    # A partial is now an open task; one fail is still noise.
     prior = _passes(2, task="build") + _passes(8, task="other")
     one = metrics.window(
-        [*prior, run("v", "partial", task="build"), *_passes(9, task="new")], 10, 5.0
+        [*prior, run("v", "fail", task="build"), *_passes(9, task="new")], 10, 5.0
     )
     assert one.improvement == -100.0 and one.shared_tasks == 1
     assert one.regressed is False
     two = metrics.window(
-        prior + [run("v", "partial", task="build")] * 2 + _passes(8, task="new"),
+        prior + [run("v", "fail", task="build")] * 2 + _passes(8, task="new"),
         10,
         5.0,
     )
@@ -396,3 +397,67 @@ def test_shown_improvement_falls_back_to_the_window_shared_tasks():
 def test_shown_improvement_is_unknown_with_nothing_to_compare():
     snap = metrics.snapshot(_passes(15), None, 10, 5.0)
     assert snap.shown_improvement is None and snap.improvement_basis is None
+
+
+# A partial is work not finished. Codex, 2026-12-04: one session (the task id) passed,
+# then reported partial while it waited on another agent, and the gate read it as
+# a task the baseline solved now failing.
+def _open_partial_runs():
+    base = [run("v1", task="s", at=str(i)) for i in range(8)]
+    base += [run("v1", "fail", task="other", at="9")] * 2
+    return [*base, run("v2", task="s", at="a"), run("v2", "partial", task="s", at="b")]
+
+
+def test_an_open_partial_is_not_a_regressed_task():
+    runs = _open_partial_runs()
+    snap = metrics.snapshot(runs, None, 10, 5.0)
+    assert snap.baseline.version == "v1" and snap.current.version == "v2"
+    assert snap.regressed_tasks == []
+    assert snap.regressed is False
+    # The raw success rate still counts the partial as not passed.
+    assert snap.current.pass_rate == 50.0
+
+
+def test_a_later_run_settles_an_open_partial():
+    runs = _open_partial_runs()
+    failed = metrics.snapshot([*runs, run("v2", "fail", task="s")], None, 10, 5.0)
+    assert failed.regressed_tasks == ["s"] and failed.regressed is True
+    passed = metrics.snapshot([*runs, run("v2", task="s")], None, 10, 5.0)
+    assert passed.regressed_tasks == [] and passed.regressed is False
+
+
+def test_a_partial_after_a_fail_leaves_the_task_open():
+    runs = [run("v1", task="s"), run("v2", "fail", task="s")]
+    assert metrics.regressions(runs, "v1", "v2") == ["s"]
+    runs.append(run("v2", "partial", task="s"))
+    assert metrics.regressions(runs, "v1", "v2") == []
+
+
+def test_shared_rates_leave_out_open_tasks_and_replaced_partials():
+    before = [run("v1", task="a"), run("v1", task="b")]
+    # a is open (latest partial); b's partial was replaced by the pass after it.
+    after = [
+        run("v2", task="a"),
+        run("v2", "partial", task="a"),
+        run("v2", "partial", task="b"),
+        run("v2", task="b"),
+    ]
+    assert metrics.shared_rates(before, after) == (100.0, 100.0, 1)
+    # A fail after a partial still counts against the task.
+    after.append(run("v2", "fail", task="b"))
+    assert metrics.shared_rates(before, after) == (100.0, 50.0, 1)
+
+
+def test_matched_rates_skip_a_task_open_on_the_current_version():
+    snap = metrics.snapshot(_open_partial_runs(), None, 10, 5.0)
+    assert snap.comparable_tasks == 0 and snap.improvement is None
+
+
+def test_window_open_partials_on_a_task_that_passed_are_not_worse_runs():
+    prior = _passes(2, task="build") + _passes(8, task="other")
+    recent = prior[:8] + [run("v", "partial", task="build")] * 2
+    assert metrics.worse_runs(prior, recent) == 0
+    w = metrics.window(prior + recent, 10, 5.0)
+    assert w.regressed is False
+    settled = [*recent, run("v", "fail", task="build")]
+    assert metrics.worse_runs(prior, settled) == 1

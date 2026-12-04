@@ -30,7 +30,7 @@ Each run is one unit of work the agent finished. The reporter says which harness
 | Cost | `cost_usd` summed over the stored runs. |
 | Baseline harness version | The most recently seen confirmed version other than the current one, or the one you pinned. |
 | Improvement over baseline | Difference in mean per-task success rates, in points, with equal weight for each task id both versions ran. When they share none, the window's figure: the last `window` runs against the `window` before them, on the task ids both windows ran, else on all their runs. The `basis` attribute names the figure (`baseline_shared_tasks`, `window_shared_tasks`, `window_all_runs`); other attributes carry `comparable_tasks`, `window_shared_tasks`, and both windows' pass rates and denials per 100 tool calls. Unknown when there is no baseline comparison and fewer than twice `window` runs. |
-| Regressed tasks | Count of task ids the baseline solved whose latest run on the current version failed; the ids are in the `tasks` attribute. |
+| Regressed tasks | Count of task ids the baseline solved whose latest settled run on the current version failed; the ids are in the `tasks` attribute. A task whose latest run is partial is open and not counted until a pass or a fail settles it. |
 | Window success rate, window denials per 100 tool calls | The last `window` runs, whatever harness versions they used. The success rate's attributes carry the prior window and the versions inside. |
 | Recurring denial classes | Count of denial classes seen at least twice in the last `window` runs; `classes` maps each to its count. |
 | Last run | Outcome of the latest run; attributes carry its task, version, turns and duration. |

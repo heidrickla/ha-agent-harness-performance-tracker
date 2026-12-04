@@ -2,6 +2,12 @@
 
 Newest first, in the style of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.10.2] - 2026-12-04
+
+### Fixed
+
+- A partial no longer counts as a failure in the regression gates. A partial is work not finished: the next run on its task replaces it, and a task whose latest run is partial is open, left out of Regressed tasks, the aggregate comparison and the window gate until a pass or a fail settles it. A session that passed and then reported partial while it waited no longer raises a regression. Success rates still count a partial as not passed.
+
 ## [0.10.1] - 2026-12-03
 
 ### Added
