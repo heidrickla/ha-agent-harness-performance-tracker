@@ -59,6 +59,7 @@ def _version_attrs(snap: Snapshot) -> dict[str, Any]:
         return {}
     return {
         "runs_on_version": snap.current.runs,
+        "settled_runs_on_version": snap.current.settled_runs,
         "first_seen": snap.current.first_seen,
         "confirmed": snap.confirmed,
     }

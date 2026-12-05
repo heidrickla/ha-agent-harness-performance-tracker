@@ -199,10 +199,84 @@ def test_snapshot_model_change_holds_the_aggregate_gate():
     ]
     snap = metrics.snapshot(runs, None, 10, 5.0)
     assert snap.model_changed is True
-    assert snap.improvement == -90.0
+    assert snap.improvement is None
     assert snap.regressed is False  # the drop cannot be laid at the harness's door
     same = [dict(r, model="m1") for r in runs]
     assert metrics.snapshot(same, None, 10, 5.0).regressed is True
+
+
+def test_a_model_mix_shift_does_not_change_matched_performance():
+    before = [
+        *_passes(9, version="v1", model="a"),
+        run("v1", "fail", task="t", model="b"),
+    ]
+    after = [run("v2", "fail", task="t", model="b")] * 4 + _passes(
+        6, version="v2", model="a"
+    )
+    snap = metrics.snapshot(before + after, "v1", 10, 5.0, 10)
+    assert snap.improvement == snap.window.improvement == 0.0
+    assert not snap.regressed and not snap.window.regressed
+
+
+def test_the_latest_failure_requires_matching_model_and_effort():
+    before = _passes(10, version="v1", model="a", effort="high")
+    failure = run("v2", "fail", task="t", model="a", effort="low")
+    changed = metrics.snapshot([*before, failure], "v1", 10, 5.0)
+    assert changed.improvement is None and changed.regressed_tasks == []
+    same = metrics.snapshot([*before, dict(failure, effort="high")], "v1", 10, 5.0)
+    assert same.improvement == -100.0 and same.regressed_tasks == ["t"]
+
+
+def test_different_effort_success_cannot_clear_a_failed_configuration():
+    before = [
+        run("v1", task="t", model="a", effort="{'level': 'high'}"),
+        run("v1", "partial", task="t", model="a", effort="high"),
+    ]
+    failure = run("v2", "fail", task="t", model="a", effort="high")
+    different = run("v2", task="t", model="a", effort="low")
+    same = dict(different, effort="high")
+    assert metrics.regressions([*before, failure, different], "v1", "v2") == ["t"]
+    assert metrics.regressions([*before, failure, different, same], "v1", "v2") == []
+
+
+def test_partials_cannot_confirm_a_version():
+    before = _passes(10, version="v1")
+    after = [run("v2", "partial", task=f"open-{i}") for i in range(8)]
+    after += [run("v2", "fail", task="t"), run("v2", task="t")]
+    snap = metrics.snapshot(before + after, "v1", 10, 5.0)
+    assert snap.current.runs == 10
+    assert snap.improvement == -50.0
+    assert not snap.confirmed and not snap.regressed
+    assert (
+        metrics.baseline_version(metrics.by_harness(after), None, min_runs=10) is None
+    )
+
+
+def test_a_completion_amendment_corrects_the_score_without_retesting_old_harness():
+    amended = run(
+        "v1",
+        task="t",
+        amendments=[
+            {
+                "from": "partial",
+                "to": "pass",
+                "reason": (
+                    "completed later: run a12b34c56d78e90fa12b34c5 on this task passed"
+                ),
+            }
+        ],
+    )
+    runs = [amended, run("v2", task="t"), run("v3", "fail", task="t")]
+    snap = metrics.snapshot(runs, "v1", 1, 5.0)
+    assert snap.baseline.pass_rate == 100.0
+    assert snap.improvement is None and not snap.regressed
+    corrected = dict(
+        amended,
+        amendments=[
+            {"from": "partial", "to": "pass", "reason": "original run was complete"}
+        ],
+    )
+    assert metrics.snapshot([corrected, *runs[1:]], "v1", 1, 5.0).regressed
 
 
 def test_runs_without_a_task_id_are_not_compared():
@@ -308,14 +382,14 @@ def test_window_a_single_run_on_a_shared_task_is_noise():
 
 
 def test_window_denials_rising_per_100_calls_regress():
-    prior = _passes(10, tool_calls=20)
+    prior = _passes(10, tool_calls=20, denials=0)
     rose = metrics.window(prior + _passes(10, tool_calls=20, denials=1), 10, 5.0)
     assert rose.recent.denials_per_100_calls == 5.0
     assert rose.regressed is True and rose.improvement == 0.0
     under = metrics.window(
         [
             *prior,
-            *_passes(9, tool_calls=20),
+            *_passes(9, tool_calls=20, denials=0),
             run("v", task="t", tool_calls=20, denials=1),
         ],
         10,
@@ -326,9 +400,12 @@ def test_window_denials_rising_per_100_calls_regress():
 
 def test_window_one_long_run_does_not_read_as_more_denials():
     # 2026-09-27: 0.3 to 1.5 denials per run was 0.44 to 0.70 per 100 calls.
-    prior = [*_passes(9, tool_calls=20), run("v", task="t", tool_calls=20, denials=1)]
+    prior = [
+        *_passes(9, tool_calls=20, denials=0),
+        run("v", task="t", tool_calls=20, denials=1),
+    ]
     recent = [
-        *_passes(9, tool_calls=20),
+        *_passes(9, tool_calls=20, denials=0),
         run("v", task="t", tool_calls=1800, denials=11),
     ]
     w = metrics.window(prior + recent, 10, 5.0)
@@ -338,18 +415,75 @@ def test_window_one_long_run_does_not_read_as_more_denials():
 
 def test_window_judges_denials_only_over_enough_calls():
     w = metrics.window(
-        _passes(10, tool_calls=5) + _passes(10, tool_calls=5, denials=1), 10, 5.0
+        _passes(10, tool_calls=5, denials=0) + _passes(10, tool_calls=5, denials=1),
+        10,
+        5.0,
     )
     assert w.recent.denials_per_100_calls == 20.0 and w.regressed is False
     none = metrics.window(_passes(10) + _passes(10, denials=1), 10, 5.0)
     assert none.recent.denials_per_100_calls is None and none.regressed is False
 
 
+def test_window_uses_the_same_observations_for_both_denial_counts():
+    prior = [
+        run("v", denials=5, tool_calls=100),
+        run("v", tool_calls=900),
+        run("v"),
+    ]
+    recent = [run("v", denials=5, tool_calls=100), run("v", denials=9), run("v")]
+    w = metrics.window(prior + recent, 3, 5.0)
+    assert w.prior.denials_per_100_calls == w.recent.denials_per_100_calls == 5.0
+    assert not w.regressed
+
+
+def test_window_minimum_tool_calls_excludes_unobserved_denials():
+    prior = [run("v", denials=0, tool_calls=50), run("v", tool_calls=500)]
+    recent = [run("v", denials=20, tool_calls=50), run("v", tool_calls=500)]
+    w = metrics.window(prior + recent, 2, 5.0)
+    assert w.prior.denials_per_100_calls == 0.0
+    assert w.recent.denials_per_100_calls == 40.0
+    assert not w.regressed
+
+
+def test_denial_gate_waits_for_open_work_to_settle():
+    prior = _passes(2, tool_calls=60, denials=0)
+    recent = [
+        run("v", task="t", tool_calls=60, denials=6),
+        run("v", "partial", task="t", tool_calls=60, denials=6),
+    ]
+    w = metrics.window(prior + recent, 2, 5.0)
+    assert w.recent.denials_per_100_calls is None
+    assert not w.regressed
+
+
+def test_denial_gate_measures_completed_segments_without_counting_extra_passes():
+    prior = _passes(2, tool_calls=60, denials=0)
+    amended = run(
+        "v",
+        task="t",
+        tool_calls=120,
+        denials=12,
+        amendments=[
+            {
+                "from": "partial",
+                "to": "pass",
+                "reason": f"completed later: run {'a' * 24} on this task passed",
+            }
+        ],
+    )
+    recent = [amended, run("v", task="t", tool_calls=60, denials=0)]
+    w = metrics.window(prior + recent, 2, 5.0)
+    assert w.recent.settled_runs == 1
+    assert w.recent.denials_per_100_calls == 6.67
+    assert w.regressed
+
+
 def test_window_holds_when_the_model_changed():
     w = metrics.window(
         _passes(10, model="a") + [run("v", "fail", task="t", model="b")] * 10, 10, 5.0
     )
-    assert w.model_changed is True and w.improvement == -100.0 and w.regressed is False
+    assert w.model_changed is True and w.improvement is None and w.regressed is False
+    assert w.raw_improvement == -100.0
 
 
 def test_window_without_shared_tasks_compares_no_rate():

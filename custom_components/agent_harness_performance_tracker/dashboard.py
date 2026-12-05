@@ -21,7 +21,6 @@ from typing import Any
 from .const import (
     FIELD_COST,
     FIELD_DENIAL_CLASSES,
-    FIELD_DENIALS,
     FIELD_DURATION,
     FIELD_HARNESS,
     FIELD_INPUT_TOKENS,
@@ -36,6 +35,7 @@ from .const import (
     OUTCOME_PARTIAL,
     OUTCOME_PASS,
 )
+from .metrics import DenialSample, Snapshot
 
 RANGE_ALL = "all"
 # The days each range reaches back from now; None keeps everything retained.
@@ -75,7 +75,7 @@ def metrics(runs: list[Run]) -> dict[str, Any]:
     """The figures for one set of runs, whatever versions and weeks they span.
 
     `coverage` counts the runs that reported each optional figure. For denials
-    it counts the runs with both denials and tool calls, because the rate is
+    it counts runs with reported denials and positive tool calls, because the rate is
     the sum of denials over the sum of tool calls across those same runs.
     """
     outcomes = Counter(r.get(FIELD_OUTCOME) for r in runs)
@@ -87,13 +87,7 @@ def metrics(runs: list[Run]) -> dict[str, Any]:
     interventions = [
         i for r in runs if (i := _number(r.get(FIELD_INTERVENTIONS))) is not None
     ]
-    paired = [
-        (d, c)
-        for r in runs
-        if (d := _number(r.get(FIELD_DENIALS))) is not None
-        and (c := _number(r.get(FIELD_TOOL_CALLS))) is not None
-    ]
-    paired_calls = sum(c for _, c in paired)
+    denial_sample = DenialSample.from_runs(runs)
     return {
         "runs": len(runs),
         "passes": outcomes[OUTCOME_PASS],
@@ -103,11 +97,11 @@ def metrics(runs: list[Run]) -> dict[str, Any]:
         "pass_rate": _rate(outcomes[OUTCOME_PASS], len(runs)),
         "verified_rate": _rate(verified, len(runs)),
         "versions": len({str(r.get(FIELD_HARNESS)) for r in runs}),
-        "denials_per_100_calls": (
-            round(100.0 * sum(d for d, _ in paired) / paired_calls, 2)
-            if paired_calls
-            else None
-        ),
+        "denials_per_100_calls": denial_sample.rate,
+        "denial_sample": {
+            "denials": denial_sample.denials,
+            "calls": denial_sample.calls,
+        },
         "median_duration_s": _median(durations),
         "median_tool_calls": _median(calls),
         "median_tokens": _median(tokens),
@@ -120,7 +114,7 @@ def metrics(runs: list[Run]) -> dict[str, Any]:
             "tool_calls": len(calls),
             "tokens": len(tokens),
             "cost": len(costs),
-            "denials": len(paired),
+            "denials": denial_sample.runs,
             "interventions": len(interventions),
         },
     }
@@ -177,6 +171,8 @@ def weekly(stamped: list[tuple[datetime, Run]], tz: tzinfo) -> list[dict[str, An
                 "week": week.isoformat(),
                 **metrics(by_week[week]),
                 "rolling4_pass_rate": _rate(passes, len(window)),
+                "rolling4_passes": passes,
+                "rolling4_runs": len(window),
             }
         )
     return rows
@@ -279,6 +275,41 @@ def issue_counts(
     return {"open": open_count, "resolved": len(issues) - open_count}
 
 
+def gate_evidence(snapshot: Snapshot) -> dict[str, Any]:
+    """The current gates use retained history, independently of chart filters."""
+    current = snapshot.current
+    window = snapshot.window
+
+    def denials(sample: DenialSample) -> dict[str, int]:
+        return {"denials": sample.denials, "calls": sample.calls}
+
+    return {
+        "version": {
+            "regressed": snapshot.regressed,
+            "baseline": snapshot.baseline.version if snapshot.baseline else None,
+            "current": current.version if current else None,
+            "settled_runs": current.settled_runs if current else 0,
+            "confirmed": snapshot.confirmed,
+            "matched_tasks": snapshot.comparable_tasks,
+            "change_pp": snapshot.improvement,
+            "regressed_tasks": len(snapshot.regressed_tasks),
+        },
+        "window": {
+            "regressed": window.regressed,
+            "size": window.size,
+            "ready": window.prior is not None,
+            "matched_tasks": window.shared_tasks,
+            "change_pp": window.improvement,
+            "prior_denials": denials(window.prior.denial_sample)
+            if window.prior
+            else None,
+            "recent_denials": denials(window.recent.denial_sample)
+            if window.recent
+            else None,
+        },
+    }
+
+
 def agent_payload(
     *,
     entry_id: str,
@@ -289,6 +320,7 @@ def agent_payload(
     tz: tzinfo,
     now: datetime,
     range_key: str,
+    snapshot: Snapshot | None = None,
 ) -> dict[str, Any]:
     """One agent's block of the dashboard payload, over the runs in the range."""
     stamped = dated_runs(runs, now, range_key)
@@ -307,4 +339,5 @@ def agent_payload(
         "denial_classes": denial_class_counts(in_range),
         "models": model_counts(in_range),
         "harness_issues": issue_counts(issues),
+        "gate_evidence": gate_evidence(snapshot) if snapshot is not None else None,
     }

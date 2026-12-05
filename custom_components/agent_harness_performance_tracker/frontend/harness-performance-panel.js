@@ -22,7 +22,7 @@ button:disabled{opacity:.55;cursor:default}
 .tiles{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px}.tiles>.tile{grid-column:span 2}
 .tile{padding:16px 18px;display:flex;flex-direction:row;gap:12px;align-items:center;min-width:0}
 .tile .v{font-size:1.6rem;font-weight:700;letter-spacing:-.04em;line-height:1.15;font-variant-numeric:tabular-nums}
-.tile .sub{color:var(--muted);font-size:.78rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .sub{color:var(--muted);font-size:.78rem;overflow-wrap:anywhere}
 .tile .txt{min-width:0;flex:1}.tile .ico{display:none}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}.grid>*{grid-column:auto}
 .card{padding:20px 22px;min-width:0}.card.wide{grid-column:1/-1}
@@ -33,6 +33,8 @@ button:disabled{opacity:.55;cursor:default}
 .chip{display:inline-flex;align-items:center;gap:5px;padding:1px 8px;border-radius:10px;background:var(--track);font-size:.78rem;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .chip.preview{border:1px solid var(--warn);color:var(--text)}
 .legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;font-size:.8rem;color:var(--muted)}.legend span{display:inline-flex;align-items:center;gap:6px}.legend b{color:var(--text);font-weight:600}
+.gate-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1.4fr);gap:8px 16px;padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.gate-row strong,.gate-row small{display:block}.gate-row small{color:var(--muted);font-size:.8rem}.gate-alert{color:var(--crit)}
 .sw{display:inline-block;width:10px;height:10px;border-radius:3px;flex:none}
 .hatchsw{background:repeating-linear-gradient(135deg,var(--s4) 0 2px,transparent 2px 5px);box-shadow:inset 0 0 0 1px var(--s4)}
 .seg{display:inline-flex;flex-wrap:wrap;background:var(--sunken);border:1px solid var(--line);border-radius:var(--r-pill);padding:3px;gap:3px;margin-top:0}
@@ -66,7 +68,7 @@ box-shadow:0 6px 18px rgba(0,0,0,.35);max-width:22rem;white-space:pre-line}.tip 
 [data-theme=default] :is(.eyebrow,.eff .k){font-family:var(--sans);letter-spacing:0;text-transform:none}
 @media (max-width:1100px){.tile .ico{display:none}}
 @media (max-width:900px){.tiles>.tile{grid-column:span 4}.grid{grid-template-columns:minmax(0,1fr)}.effgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:640px){.wrap{padding:14px}.tiles>.tile{grid-column:span 6}.tile{padding:12px}.tile .ico{display:none}.tile .v{font-size:1.5rem}.card{padding:16px}.brow{grid-template-columns:minmax(5rem,8rem) 1fr 2.4rem}.top{align-items:flex-start}}
+@media (max-width:640px){.wrap{padding:14px}.tiles>.tile{grid-column:span 6}.tile{padding:12px}.tile .ico{display:none}.tile .v{font-size:1.5rem}.card{padding:16px}.brow{grid-template-columns:minmax(5rem,8rem) 1fr 2.4rem}.top{align-items:flex-start}.gate-row{grid-template-columns:repeat(2,minmax(0,1fr))}.gate-row>strong{grid-column:1/-1}}
 @media (max-width:420px){.top h1{font-size:1.6rem}.actions{margin-left:0}.effgrid{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 `;
@@ -79,7 +81,7 @@ const THEME_LABELS = { dark: "Dark theme", light: "Light theme", default: "HA de
 const nextTheme = (mode) => THEMES[(THEMES.indexOf(mode) + 1) % THEMES.length];
 const API_PATH = "agent_harness_performance_tracker/dashboard";
 const RANGES = [["all", "All history"], ["90d", "90 days"], ["30d", "30 days"]];
-const AGENT_COLORS = ["--s1", "--s2", "--s3", "--s5", "--s4", "--s6"];
+const AGENT_COLORS = ["--s1", "--s2", "--s5", "--s6", "--s4", "--lime"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const LOW_RUNS = 10;
 const SVGNS = "http://www.w3.org/2000/svg";
@@ -388,7 +390,8 @@ function versionChart(host, o) {
     o.agents.forEach((a, k) => {
       const points = all.flatMap((p, i) => p.k === k && num(p.v.pass_rate) !== null ? [[xAt(i), yAt(p.v.pass_rate)]] : []);
       const d = smoothPath(points);
-      if (d && !o.detail) svg.appendChild(s("path", { class: "series-line", d, style: `color:${colorOf(k)};fill:none;stroke:${colorOf(k)};stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round` }));
+      const color = o.agents[k].color;
+      if (d && !o.detail) svg.appendChild(s("path", { class: "series-line", d, style: `color:${color};fill:none;stroke:${color};stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round` }));
     });
     all.forEach((p, i) => {
       if (num(p.v.pass_rate) === null) return;
@@ -402,7 +405,7 @@ function versionChart(host, o) {
         host.say(text);
       };
       svg.appendChild(s("circle", { cx: xAt(i), cy: yAt(p.v.pass_rate), r: rOf(p.v.runs), tabindex: 0, role: "img", "aria-label": text,
-        style: `fill:${colorOf(p.k)};fill-opacity:${o.detail ? .2 : 1};stroke:${colorOf(p.k)};stroke-width:${o.detail ? 1 : 1.6};cursor:pointer`,
+        style: `fill:${o.agents[p.k].color};fill-opacity:${o.detail ? .2 : 1};stroke:${o.agents[p.k].color};stroke-width:${o.detail ? 1 : 1.6};cursor:pointer`,
         on: { pointerenter: show, focus: show, click: show, pointerleave: () => host.hideTip(), blur: () => host.hideTip(),
           keydown: (e) => { if (e.key === "Escape") host.hideTip(); } } }));
     });
@@ -572,7 +575,7 @@ class AgentHarnessPerformancePanel extends HTMLElement {
   }
 
   _agents() {
-    const all = (this._data && this._data.agents) || [];
+    const all = ((this._data && this._data.agents) || []).map((a, k) => ({ ...a, color: colorOf(k) }));
     return this._agent === "all" ? all : all.filter((a) => a.entry_id === this._agent);
   }
 
@@ -611,20 +614,28 @@ class AgentHarnessPerformancePanel extends HTMLElement {
     if (!this._data.agents.length) { c.replaceChildren(this._empty("No tracker entry is loaded. Add one under Settings, Devices & services.", true)); return; }
     const agents = this._agents();
     const total = sum(agents, (a) => a.summary && a.summary.runs);
-    if (!total) { c.replaceChildren(this._empty("No runs recorded in this range.", true)); return; }
+    const gates = this._gates(agents);
+    if (!total) {
+      c.replaceChildren(h("div", { class: "grid" }, gates, this._empty("No runs recorded in this range.", true)));
+      return;
+    }
     const weeks = [...new Set(agents.flatMap((a) => (a.weekly || []).map((w) => w.week)))].sort();
     const at = agents.map((a) => new Map((a.weekly || []).map((w) => [w.week, w])));
     const vals = (k, f) => at[k] && weeks.map((wk) => { const r = at[k].get(wk); return r ? f(r) : null; });
-    const series = (f, name = (a) => a.name) => agents.map((a, k) => ({
-      name: name(a), color: colorOf(k), values: vals(k, f),
-      runs: weeks.map((wk) => num(at[k].get(wk) && at[k].get(wk).runs)), count: sum(a.weekly || [], (r) => r.runs) }));
+    const series = (f, sampleSize) => agents.map((a, k) => ({
+      name: a.name, color: a.color, values: vals(k, f),
+      runs: sampleSize && vals(k, sampleSize), count: sum(a.weekly || [], (r) => r.runs) }));
     const runsLegend = (ser) => legendOf(ser.map((x) => ({ name: x.name, color: x.color, count: `${int(x.count)} runs` })));
     const lowNote = h("span", { class: "legend" }, h("span", {}, h("i", { class: "sw", style: "background:var(--card);box-shadow:inset 0 0 0 2px var(--muted)" }), `Hollow: under ${LOW_RUNS} runs`));
-    const pass = series((r) => num(r.pass_rate));
-    const roll = series((r) => num(r.rolling4_pass_rate));
+    const pass = series((r) => num(r.pass_rate), (r) => r.runs);
+    const roll = series((r) => num(r.rolling4_pass_rate), (r) => r.rolling4_runs);
     const passTip = (se, i) => { const r = at[pass.indexOf(se)].get(weeks[i]); return r && num(r.runs) ? `${pct(r.pass_rate)} (${int(r.passes)} of ${int(r.runs)} runs)` : "no runs"; };
-    const rollTip = (se, i) => { const r = at[roll.indexOf(se)].get(weeks[i]); return num(r && r.rolling4_pass_rate) !== null ? pct(r.rolling4_pass_rate) : "no runs"; };
-    const first = agents[0];
+    const rollTip = (se, i) => {
+      const r = at[roll.indexOf(se)].get(weeks[i]);
+      return num(r?.rolling4_pass_rate) !== null
+        ? `${pct(r.rolling4_pass_rate)} (${int(r.rolling4_passes)} of ${int(r.rolling4_runs)} runs)`
+        : "no runs";
+    };
 
     const tiles = this._tiles(agents);
     const outcome = (a) => {
@@ -645,7 +656,7 @@ class AgentHarnessPerformancePanel extends HTMLElement {
     const versionView = this._showVersions ? agents : grouped;
     const ver = this._card("Harness trend", this._showVersions ? "individual versions" : "grouped by runs",
       versionChart(this, { title: this._showVersions ? "Individual harness versions, bubble size is run count" : "Run-weighted harness trend in groups of at least 100 runs", agents: versionView, tz: this._data.timezone, detail: this._showVersions }),
-      legendOf(agents.map((a, k) => ({ name: a.name, color: colorOf(k), count: `${int(a.summary.runs)} runs` }))),
+      legendOf(agents.map((a) => ({ name: a.name, color: a.color, count: `${int(a.summary.runs)} runs` }))),
       h("p", { class: "small muted", text: this._showVersions ? "Each bubble is one version. Bubble size shows its number of runs." : "Successive versions are grouped into 100+ runs when available. Every run counts; a small final group joins the one before it." }),
       h("div", { class: "legend" }, ...(this._showVersions ? agents.map((a) => this._compareChip(a)) : grouped.map((a) => this._trendChip(a)))),
       h("div", { style: "display:flex;justify-content:center;margin-top:12px" },
@@ -667,10 +678,16 @@ class AgentHarnessPerformancePanel extends HTMLElement {
     for (const a of agents) for (const d of a.denial_classes || []) classes.set(d.name, (classes.get(d.name) || 0) + (num(d.count) || 0));
     const classRows = [...classes].sort((a, b) => b[1] - a[1]).slice(0, 8);
     const anyDen = den.some((x) => x.values.some((v) => num(v) !== null));
-    const denCard = this._card("Denials", "per 100 tool calls",
-      anyDen ? lineChart(this, { title: "Denials per 100 tool calls each week", weeks, series: den, yMax: denMax, yFmt: (v) => dec(v), tipText: (se, i) => { const r = at[den.indexOf(se)].get(weeks[i]); return num(r && r.denials_per_100_calls) !== null ? `${dec(r.denials_per_100_calls)} per 100 calls` : "not recorded"; } })
-        : this._empty("Denials are not recorded for this range."),
-      anyDen ? legendOf(agents.map((a, k) => ({ name: a.name, color: colorOf(k), count: `${covText(a, "denials")}` }))) : null,
+    const denialTip = (se, i) => {
+      const r = at[den.indexOf(se)].get(weeks[i]);
+      return num(r?.denials_per_100_calls) !== null
+        ? `${dec(r.denials_per_100_calls)} per 100 calls (${int(r.denial_sample?.denials)} denials / ${int(r.denial_sample?.calls)} calls)`
+        : "no calls with denial data";
+    };
+    const denCard = this._card("Denials", "measured calls only",
+      anyDen ? lineChart(this, { title: "Denials per 100 tool calls each week", weeks, series: den, yMax: denMax, yFmt: (v) => dec(v), tipText: denialTip })
+        : this._empty("No tool calls with denial data in this range."),
+      anyDen ? legendOf(agents.map((a) => ({ name: a.name, color: a.color, count: `${covText(a, "denials")} with data` }))) : null,
       classRows.length ? h("div", { style: "margin-top:14px" }, barList(this, classRows.map(([name, n]) => ({ name, total: n, label: int(n), parts: [{ v: n, color: "var(--s2)" }], tipRows: [{ text: `${int(n)} denials` }] })), classRows[0][1])) : null);
 
     const models = new Map();
@@ -696,10 +713,37 @@ class AgentHarnessPerformancePanel extends HTMLElement {
     this._content.replaceChildren(
       tiles,
       h("div", { class: "grid" },
+        gates,
         (() => { const w = this._card("Pass rate each week", "weekly", lineChart(this, { title: "Pass rate each week", weeks, series: pass, yMax: 100, yFmt: (v) => `${Math.round(v)}%`, tipText: passTip }), runsLegend(pass), lowNote); return w; })(),
-        this._card("Pass rate, last 4 weeks", "rolling", lineChart(this, { title: "Pass rate over the last four calendar weeks", weeks, series: roll, yMax: 100, yFmt: (v) => `${Math.round(v)}%`, tipText: rollTip, thick: true }), runsLegend(roll)),
+        this._card("Pass rate, last 4 weeks", "rolling", lineChart(this, { title: "Pass rate over the last four calendar weeks", weeks, series: roll, yMax: 100, yFmt: (v) => `${Math.round(v)}%`, tipText: rollTip, thick: true }), runsLegend(roll), lowNote.cloneNode(true)),
         outcomeCard, ver, verifiedCard, denCard, modelCard, eff));
-    void first;
+  }
+
+  _gates(agents) {
+    const measured = agents.filter((a) => a.gate_evidence);
+    if (!measured.length) return null;
+    const matched = (g) => g.matched_tasks
+      ? `${pp(g.change_pp)} across ${int(g.matched_tasks)} matched ${g.matched_tasks === 1 ? "task" : "tasks"}`
+      : "No matching task and model settings";
+    const denial = (sample) => sample?.calls
+      ? `${int(sample.denials)} / ${int(sample.calls)} calls`
+      : "no measured calls";
+    const card = this._card("Regression checks", "Current · all retained history", measured.map((a) => {
+      const { version: v, window: w } = a.gate_evidence;
+      const versionDetail = !v.baseline ? "No baseline" : matched(v);
+      const windowDetail = w.ready ? matched(w) : `Waiting for ${int(2 * w.size)} runs`;
+      return h("div", { class: "gate-row" }, h("strong", { text: a.name }),
+        h("div", {}, h("strong", { class: v.regressed ? "gate-alert" : null, text: v.regressed ? "Version regression" : "Version check" }),
+          h("small", { text: versionDetail }),
+          v.regressed_tasks ? h("small", { text: `${int(v.regressed_tasks)} regressed ${v.regressed_tasks === 1 ? "task" : "tasks"}` }) : null,
+          v.current ? h("small", { text: `${int(v.settled_runs)} settled runs${v.confirmed ? "" : " · below confirmation minimum"}` }) : null),
+        h("div", {}, h("strong", { class: w.regressed ? "gate-alert" : null, text: w.regressed ? "Window regression" : "Recent window" }),
+          h("small", { text: windowDetail }),
+          w.ready ? h("small", { text: `Denials: ${denial(w.prior_denials)} → ${denial(w.recent_denials)}` }) : null));
+    }));
+    card.classList.add("wide");
+    card.setAttribute("data-regression-checks", "");
+    return card;
   }
 
   _trendChip(a) {
@@ -740,12 +784,12 @@ class AgentHarnessPerformancePanel extends HTMLElement {
   }
 
   _effTile(agents, weeks, at, [label, cov, key, fmt]) {
-    const rows = agents.map((a, k) => ({ a, k, v: num(a.summary[key]) }));
-    const ser = agents.map((a, k) => ({ name: a.name, color: colorOf(k), values: weeks.map((wk) => num(at[k].get(wk) && at[k].get(wk)[key])) }));
+    const rows = agents.map((a) => ({ a, v: num(a.summary[key]) }));
+    const ser = agents.map((a, k) => ({ name: a.name, color: a.color, values: weeks.map((wk) => num(at[k].get(wk) && at[k].get(wk)[key])) }));
     const any = ser.some((x) => x.values.filter((v) => v !== null).length >= 2);
     const max = niceMax(Math.max(0, ...ser.flatMap((x) => x.values.map((v) => num(v) || 0))) * 1.1);
     const tile = h("div", { class: "eff" }, h("div", { class: "k", text: label }),
-      rows.map((r) => h("div", { class: "row" }, h("i", { class: "dot", style: `background:${colorOf(r.k)}` }),
+      rows.map((r) => h("div", { class: "row" }, h("i", { class: "dot", style: `background:${r.a.color}` }),
         h("span", { class: "n small muted", text: r.a.name }), h("span", { class: "v", text: r.v === null ? "Not recorded" : fmt(r.v) }), h("span", { class: "c", text: covText(r.a, cov) }))));
     if (any) tile.appendChild(lineChart(this, { h: 130, yWidth: 68, title: `${label} each week`, weeks, series: ser, yMax: max, yFmt: (v) => fmt(v), tipText: (se, i) => (num(se.values[i]) === null ? "not recorded" : fmt(se.values[i])) }));
     return tile;

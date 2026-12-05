@@ -12,11 +12,9 @@ rate drops below the baseline by more than a tolerance OR when a task the
 baseline solved now fails. The nearest earlier version is the likeliest to
 share tasks with the current one.
 
-The aggregate half averages each shared task's pass rate with equal weight,
-so different task frequencies do not change the comparison. With no shared
-task there is no comparison, and when the model differs
-between the two sets the aggregate half stays off, since the drop would not be
-the harness's.
+Both outcomes gates compare the same task, model and reasoning effort. The
+aggregate half gives each shared task equal weight, regardless of how often it
+ran or how many configurations it used.
 
 A harness edited several times a day never gives one version enough runs to be
 confirmed (one agent: 60 versions in ten days, a median of two runs each), so
@@ -39,6 +37,7 @@ repeat across versions, so a matched figure alone is nearly always empty.
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 from statistics import median
@@ -46,15 +45,20 @@ from typing import Any
 
 from .const import (
     DEFAULT_WINDOW,
+    FIELD_AMENDMENTS,
+    FIELD_CLIENT,
     FIELD_COST,
     FIELD_DENIAL_CLASSES,
     FIELD_DENIALS,
     FIELD_DURATION,
+    FIELD_EFFORT,
     FIELD_HARNESS,
     FIELD_INTERVENTIONS,
     FIELD_MODEL,
+    FIELD_NOTES,
     FIELD_OUTCOME,
     FIELD_RECORDED_AT,
+    FIELD_RUN_KEY,
     FIELD_TASK_ID,
     FIELD_TOOL_CALLS,
     FIELD_TURNS,
@@ -63,6 +67,58 @@ from .const import (
     OUTCOME_PASS,
 )
 
+_HOOK_RUN_KEY = r"[0-9a-f]{24}"
+_COMPLETION_REASON = re.compile(
+    rf"completed later: run {_HOOK_RUN_KEY} on this task passed"
+)
+_LEVEL_REPR = re.compile(r"\{'level': '([\w.-]{1,40})'\}")
+_HOOKS_WITHOUT_DENIALS = {"antigravity", "cline", "cursor"}
+
+
+def _imputed_denial_zero(run: dict[str, Any]) -> bool:
+    """Older Home Assistant schemas inserted a zero for these hook reporters."""
+    return (
+        run.get(FIELD_CLIENT) in _HOOKS_WITHOUT_DENIALS
+        and re.fullmatch(_HOOK_RUN_KEY, str(run.get(FIELD_RUN_KEY, ""))) is not None
+        and str(run.get(FIELD_NOTES, "")).startswith(
+            ("self-reported", "confirmed by hand")
+        )
+    )
+
+
+@dataclass
+class DenialSample:
+    """Denials and calls measured together, with the size of that sample."""
+
+    runs: int = 0
+    calls: int = 0
+    denials: int = 0
+
+    @classmethod
+    def from_runs(cls, runs: list[dict[str, Any]]) -> DenialSample:
+        sample = cls()
+        for run in runs:
+            sample.add(run)
+        return sample
+
+    def add(self, run: dict[str, Any]) -> None:
+        calls = run.get(FIELD_TOOL_CALLS)
+        denials = run.get(FIELD_DENIALS)
+        if (
+            type(calls) is int
+            and calls > 0
+            and type(denials) is int
+            and denials >= 0
+            and (denials > 0 or not _imputed_denial_zero(run))
+        ):
+            self.runs += 1
+            self.calls += calls
+            self.denials += denials
+
+    @property
+    def rate(self) -> float | None:
+        return round(100.0 * self.denials / self.calls, 2) if self.calls else None
+
 
 @dataclass
 class HarnessStats:
@@ -70,13 +126,14 @@ class HarnessStats:
 
     version: str
     runs: int = 0
+    settled_runs: int = 0
     passes: int = 0
     verified: int = 0
     turns: list[int] = field(default_factory=list)
     durations: list[float] = field(default_factory=list)
     interventions: int = 0
     denials: int = 0
-    tool_calls: int = 0
+    denial_sample: DenialSample = field(default_factory=DenialSample)
     cost: float = 0.0
     first_seen: str = ""
     last_seen: str = ""
@@ -109,9 +166,7 @@ class HarnessStats:
     @property
     def denials_per_100_calls(self) -> float | None:
         """A refusal happens per action, so this rate does not grow with run size."""
-        if not self.tool_calls:
-            return None
-        return round(100.0 * self.denials / self.tool_calls, 2)
+        return self.denial_sample.rate
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -140,26 +195,21 @@ def _add(s: HarnessStats, run: dict[str, Any]) -> None:
         s.durations.append(float(run[FIELD_DURATION]))
     s.interventions += int(run.get(FIELD_INTERVENTIONS) or 0)
     s.denials += int(run.get(FIELD_DENIALS) or 0)
-    s.tool_calls += int(run.get(FIELD_TOOL_CALLS) or 0)
     s.cost += float(run.get(FIELD_COST) or 0.0)
     s.last_seen = str(run.get(FIELD_RECORDED_AT, ""))
 
 
 def by_harness(runs: list[dict[str, Any]]) -> dict[str, HarnessStats]:
     """Statistics per harness version, in first-seen order."""
-    stats: dict[str, HarnessStats] = {}
+    grouped: dict[str, list[dict[str, Any]]] = {}
     for run in runs:
-        version = str(run[FIELD_HARNESS])
-        s = stats.get(version)
-        if s is None:
-            s = stats[version] = HarnessStats(
-                version=version, first_seen=str(run.get(FIELD_RECORDED_AT, ""))
-            )
-        _add(s, run)
-    return stats
+        grouped.setdefault(str(run[FIELD_HARNESS]), []).append(run)
+    return {version: aggregate(group, version) for version, group in grouped.items()}
 
 
-def aggregate(runs: list[dict[str, Any]], label: str) -> HarnessStats:
+def aggregate(
+    runs: list[dict[str, Any]], label: str, *, for_window: bool = False
+) -> HarnessStats:
     """One set of statistics over any runs, whatever versions they used."""
     s = HarnessStats(
         version=label,
@@ -167,6 +217,11 @@ def aggregate(runs: list[dict[str, Any]], label: str) -> HarnessStats:
     )
     for run in runs:
         _add(s, run)
+    s.settled_runs = len(settled(runs))
+    eligible_calls = (
+        settled(runs, include_completed_segments=True) if for_window else runs
+    )
+    s.denial_sample = DenialSample.from_runs(eligible_calls)
     return s
 
 
@@ -206,51 +261,71 @@ def baseline_version(
     if pinned and pinned in stats:
         return pinned
     confirmed = [
-        s for s in stats.values() if s.runs >= min_runs and s.version != current
+        s for s in stats.values() if s.settled_runs >= min_runs and s.version != current
     ]
     if not confirmed:
         return None
     return max(confirmed, key=lambda s: s.last_seen).version
 
 
-def solved_tasks(runs: list[dict[str, Any]], version: str) -> set[str]:
-    """Task ids that passed at least once on this version."""
-    return {
-        str(r[FIELD_TASK_ID])
-        for r in runs
-        if r.get(FIELD_TASK_ID)
-        and str(r[FIELD_HARNESS]) == version
-        and r.get(FIELD_OUTCOME) == OUTCOME_PASS
-    }
+def _completion_amendment(run: dict[str, Any]) -> bool:
+    """The installed ledger records its later-pass link in the amendment reason."""
+    amendments = run.get(FIELD_AMENDMENTS)
+    if not amendments:
+        return False
+    change = amendments[-1]
+    return (
+        change.get("from") == OUTCOME_PARTIAL
+        and change.get("to") == OUTCOME_PASS
+        and _COMPLETION_REASON.fullmatch(str(change.get("reason", ""))) is not None
+    )
 
 
-def settled(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def settled(
+    runs: list[dict[str, Any]], *, include_completed_segments: bool = False
+) -> list[dict[str, Any]]:
     """The runs a gate may judge: no partial, and no run of a task left open.
 
     A partial is replaced by the next run on its task; a task whose latest run is
-    partial is open until a pass or a fail settles it.
+    partial is open until a pass or a fail settles it. A segment completed later
+    contributes measured tool activity without counting as an independent attempt.
     """
+    independent = [r for r in runs if not _completion_amendment(r)]
     latest = {
         str(r[FIELD_TASK_ID]): r.get(FIELD_OUTCOME)
-        for r in runs
+        for r in independent
         if r.get(FIELD_TASK_ID)
     }
     open_tasks = {t for t, outcome in latest.items() if outcome == OUTCOME_PARTIAL}
     return [
         r
-        for r in runs
+        for r in (runs if include_completed_segments else independent)
         if r.get(FIELD_OUTCOME) != OUTCOME_PARTIAL
         and str(r.get(FIELD_TASK_ID)) not in open_tasks
     ]
 
 
-def latest_outcome_by_task(runs: list[dict[str, Any]], version: str) -> dict[str, str]:
-    """The most recent settled outcome per task id on this version."""
-    latest: dict[str, str] = {}
-    for r in settled([r for r in runs if str(r[FIELD_HARNESS]) == version]):
-        if r.get(FIELD_TASK_ID):
-            latest[str(r[FIELD_TASK_ID])] = str(r.get(FIELD_OUTCOME))
-    return latest
+type MatchKey = tuple[str, str, str]
+
+
+def _match_key(run: dict[str, Any]) -> MatchKey:
+    effort = str(run.get(FIELD_EFFORT) or "")
+    legacy_effort = _LEVEL_REPR.fullmatch(effort)
+    return (
+        str(run[FIELD_TASK_ID]),
+        str(run.get(FIELD_MODEL) or ""),
+        legacy_effort[1] if legacy_effort else effort,
+    )
+
+
+def _passed_configurations(runs: list[dict[str, Any]]) -> set[MatchKey]:
+    return {
+        _match_key(r)
+        for r in runs
+        if r.get(FIELD_TASK_ID)
+        and r.get(FIELD_OUTCOME) == OUTCOME_PASS
+        and not _completion_amendment(r)
+    }
 
 
 def regressions(
@@ -264,39 +339,45 @@ def regressions(
     """
     if not baseline or not current or baseline == current:
         return []
-    solved = solved_tasks(runs, baseline)
-    latest = latest_outcome_by_task(runs, current)
+    solved = _passed_configurations([r for r in runs if r[FIELD_HARNESS] == baseline])
+    latest = {
+        _match_key(r): r.get(FIELD_OUTCOME)
+        for r in settled([r for r in runs if r[FIELD_HARNESS] == current])
+        if r.get(FIELD_TASK_ID)
+    }
     return sorted(
-        t for t, outcome in latest.items() if t in solved and outcome != OUTCOME_PASS
+        {key[0] for key in solved & latest.keys() if latest[key] != OUTCOME_PASS}
     )
 
 
 def shared_rates(
     before: list[dict[str, Any]], after: list[dict[str, Any]]
 ) -> tuple[float, float, int] | None:
-    """Mean settled pass rate per shared task id, each task weighted equally."""
-    before, after = settled(before), settled(after)
+    """Equal weight per task, and per comparable configuration within a task."""
 
-    def tasks(rs: list[dict[str, Any]]) -> set[str]:
-        return {str(r[FIELD_TASK_ID]) for r in rs if r.get(FIELD_TASK_ID)}
+    def results(runs: list[dict[str, Any]]) -> dict[MatchKey, float]:
+        totals: Counter[MatchKey] = Counter()
+        passed: Counter[MatchKey] = Counter()
+        for r in settled(runs):
+            if r.get(FIELD_TASK_ID):
+                key = _match_key(r)
+                totals[key] += 1
+                passed[key] += r.get(FIELD_OUTCOME) == OUTCOME_PASS
+        return {key: passed[key] / count for key, count in totals.items()}
 
-    common = tasks(before) & tasks(after)
-    if not common:
+    prior, recent = results(before), results(after)
+    common = sorted(prior.keys() & recent.keys())
+    configs = Counter(task for task, _, _ in common)
+    if not configs:
         return None
 
-    def rate(rs: list[dict[str, Any]]) -> float:
-        totals: Counter[str] = Counter()
-        passed: Counter[str] = Counter()
-        for r in rs:
-            task = str(r.get(FIELD_TASK_ID))
-            if task in common:
-                totals[task] += 1
-                passed[task] += r.get(FIELD_OUTCOME) == OUTCOME_PASS
+    def rate(values: dict[MatchKey, float]) -> float:
         return round(
-            100.0 * sum(passed[t] / totals[t] for t in sorted(common)) / len(common), 1
+            100.0 * sum(values[key] / configs[key[0]] for key in common) / len(configs),
+            1,
         )
 
-    return rate(before), rate(after), len(common)
+    return rate(prior), rate(recent), len(configs)
 
 
 def matched_rates(
@@ -341,16 +422,13 @@ MIN_WORSE_RUNS = 2
 
 def worse_runs(before: list[dict[str, Any]], after: list[dict[str, Any]]) -> int:
     """Settled runs in `after` that did not pass, on a task that passed in `before`."""
-    before, after = settled(before), settled(after)
-    passed = {
-        str(r[FIELD_TASK_ID])
-        for r in before
-        if r.get(FIELD_TASK_ID) and r.get(FIELD_OUTCOME) == OUTCOME_PASS
-    }
+    passed = _passed_configurations(settled(before))
     return sum(
         1
-        for r in after
-        if str(r.get(FIELD_TASK_ID)) in passed and r.get(FIELD_OUTCOME) != OUTCOME_PASS
+        for r in settled(after)
+        if r.get(FIELD_TASK_ID)
+        and _match_key(r) in passed
+        and r.get(FIELD_OUTCOME) != OUTCOME_PASS
     )
 
 
@@ -381,7 +459,7 @@ def window(runs: list[dict[str, Any]], size: int, tolerance: float) -> Window:
     if size < 1 or not runs:
         return w
     recent = runs[-size:]
-    w.recent = aggregate(recent, f"last {size} runs")
+    w.recent = aggregate(recent, f"last {size} runs", for_window=True)
     w.versions = versions_in(recent)
     w.recurring = [
         (name, n) for name, n in denial_classes(recent).most_common() if n >= RECURRING
@@ -389,7 +467,7 @@ def window(runs: list[dict[str, Any]], size: int, tolerance: float) -> Window:
     if len(runs) < 2 * size:
         return w
     prior = runs[-2 * size : -size]
-    w.prior = aggregate(prior, f"the {size} runs before")
+    w.prior = aggregate(prior, f"the {size} runs before", for_window=True)
     w.raw_improvement = round(w.recent.pass_rate - w.prior.pass_rate, 1)
     shared = shared_rates(prior, recent)
     if shared:
@@ -403,15 +481,17 @@ def window(runs: list[dict[str, Any]], size: int, tolerance: float) -> Window:
         and w.improvement < -floor
         and worse_runs(prior, recent) >= MIN_WORSE_RUNS
     )
-    rate_now = w.recent.denials_per_100_calls
-    rate_before = w.prior.denials_per_100_calls
+    recent_denials = w.recent.denial_sample
+    prior_denials = w.prior.denial_sample
+    rate_now = recent_denials.rate
+    rate_before = prior_denials.rate
     more_denials = (
         rate_now is not None
         and rate_before is not None
-        and min(w.recent.tool_calls, w.prior.tool_calls) >= MIN_CALLS
+        and min(recent_denials.calls, prior_denials.calls) >= MIN_CALLS
         and rate_now - rate_before >= DENIALS_RISE
     )
-    w.regressed = not w.model_changed and (dropped or more_denials)
+    w.regressed = dropped or (not w.model_changed and more_denials)
     return w
 
 
@@ -474,15 +554,12 @@ def snapshot(
     improvement = round(matched[1] - matched[0], 1) if matched else None
     base_model, cur_model = dominant_model(runs, base), dominant_model(runs, cur)
     model_changed = bool(base_model and cur_model and base_model != cur_model)
-    confirmed = bool(cur_stats and cur_stats.runs >= min_runs)
+    confirmed = bool(cur_stats and cur_stats.settled_runs >= min_runs)
     # Aggregate half of the gate needs the current version confirmed, or one
     # bad early run would flag every fresh harness. The per-task half fires
     # immediately: a task that used to pass and now fails is evidence on its own.
     aggregate_drop = bool(
-        confirmed
-        and not model_changed
-        and improvement is not None
-        and improvement < -abs(tolerance)
+        confirmed and improvement is not None and improvement < -abs(tolerance)
     )
     regressed = aggregate_drop or bool(regressed_tasks)
     win = window(runs, window_size, tolerance)

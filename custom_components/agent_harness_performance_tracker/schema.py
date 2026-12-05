@@ -124,7 +124,7 @@ RUN_FIELDS: dict[Any, Any] = {
     vol.Optional(FIELD_INPUT_TOKENS): _COUNT,
     vol.Optional(FIELD_OUTPUT_TOKENS): _COUNT,
     vol.Optional(FIELD_COST): _AMOUNT,
-    vol.Optional(FIELD_DENIALS, default=0): _COUNT,
+    vol.Optional(FIELD_DENIALS): _COUNT,
     vol.Optional(FIELD_DENIAL_CLASSES): _CLASSES,
     vol.Optional(FIELD_RETRIES, default=0): _COUNT,
     vol.Optional(FIELD_INTERVENTIONS, default=0): _COUNT,
