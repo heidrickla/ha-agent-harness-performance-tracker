@@ -52,7 +52,7 @@ const check = (value, label) => {
 };
 try {
   browser = await chromium.launch({ executablePath: browserPath, args: ['--no-sandbox'] });
-  for (const width of [1280, 390]) {
+  for (const width of [432, 390, 1280]) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 600 });
     const page = await context.newPage();
     const errors = [];
@@ -93,6 +93,21 @@ try {
     check(await page.evaluate(() => getComputedStyle(document.body).backgroundColor === 'rgba(0, 0, 0, 0)'), width + ': theme stays inside the panel');
     check(await page.evaluate(() => getComputedStyle(panel.shadowRoot.querySelector('.wrap')).getPropertyValue('--cyan').trim() === '#3fd8ff' && panel.shadowRoot.querySelector('.series-line').getAttribute('d').includes(' C')), width + ': shared Airgap theme and smooth chart curves');
     check(await page.evaluate(() => [...panel.shadowRoot.querySelectorAll('.eff svg .grid text')].every((text) => text.getBBox().x >= 0)), width + ': effort axis labels fit inside their charts');
+    const effortOverlaps = await page.evaluate(() => [...panel.shadowRoot.querySelectorAll('.eff .row')].flatMap((row) => {
+      const fragments = (element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return [...range.getClientRects()];
+      };
+      const overlap = (a, b) => a.some((x) => b.some((y) =>
+        Math.min(x.right, y.right) - Math.max(x.left, y.left) > 1
+        && Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > 1));
+      const [name, value, count] = [...row.querySelectorAll('.n, .v, .c')].map(fragments);
+      const { left, right } = row.getBoundingClientRect();
+      const outside = [...name, ...value, ...count].some((rect) => rect.left < left - 1 || rect.right > right + 1);
+      return outside || overlap(name, value) || overlap(name, count) || overlap(value, count) ? [row.textContent] : [];
+    }));
+    check(effortOverlaps.length === 0, width + ': effort text fits without overlap' + (effortOverlaps.length ? ' (' + effortOverlaps.join(', ') + ')' : ''));
     check(await page.evaluate(() => [...panel.shadowRoot.querySelectorAll('svg text')].every((text) => getComputedStyle(text).fill === getComputedStyle(panel.shadowRoot.querySelector('.wrap')).getPropertyValue('--muted').trim() || getComputedStyle(text).fill !== 'rgb(0, 0, 0)')), width + ': dark chart labels stay readable');
     check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && panel.scrollWidth <= panel.clientWidth + 1), width + ': no horizontal overflow');
     check(await page.evaluate(() => panel.shadowRoot.querySelectorAll('svg[aria-label]').length >= 8), width + ': graphical metrics present');

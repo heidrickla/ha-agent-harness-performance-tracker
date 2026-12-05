@@ -38,8 +38,8 @@ def main() -> None:
     now = datetime(2026, 11, 29, 12, tzinfo=UTC)
     agents = []
     for name, program, offset in [
-        ("Claude Code", "claude_code", 0),
-        ("Codex", "codex", 1),
+        ("Claude Code on development workstation", "claude_code", 0),
+        ("Codex on development workstation", "codex", 1),
     ]:
         runs = []
         for week in range(11):
@@ -64,7 +64,7 @@ def main() -> None:
                         "duration_s": 600 + week * 40,
                         "input_tokens": 1000 + week * 100,
                         "output_tokens": 300,
-                        "cost_usd": 0.02,
+                        "cost_usd": 0.02 if offset == 0 else None,
                     }
                 )
         agents.append(
