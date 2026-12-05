@@ -34,16 +34,18 @@ def main() -> None:
     package.__path__ = [str(PACKAGE)]
     sys.modules[package.__name__] = package
     load("const")
+    scorer = load("metrics")
     dashboard = load("dashboard")
     now = datetime(2026, 11, 29, 12, tzinfo=UTC)
     agents = []
     for name, program, offset in [
         ("Claude Code on development workstation", "claude_code", 0),
         ("Codex on development workstation", "codex", 1),
+        ("Antigravity", "antigravity", 2),
     ]:
         runs = []
-        for week in range(11):
-            for index in range(3 + week % 5 + offset):
+        for week in range(9 if offset == 2 else 0, 11):
+            for index in range(3 if offset == 2 else 3 + week % 5 + offset):
                 outcome = ["pass", "pass", "partial", "fail"][
                     (index + week + offset) % 4
                 ]
@@ -56,11 +58,18 @@ def main() -> None:
                         if week == 0
                         else f"v{week // 2}",
                         "outcome": outcome,
+                        "task_id": f"repeat-{index}",
                         "verified": index % 2 == 0,
                         "model": "Fixture model",
                         "tool_calls": 10 + index,
-                        "denials": index % 3,
-                        "denial_classes": {"settings": index % 3},
+                        **(
+                            {
+                                "denials": index % 3,
+                                "denial_classes": {"settings": index % 3},
+                            }
+                            if offset != 2
+                            else {}
+                        ),
                         "duration_s": 600 + week * 40,
                         "input_tokens": 1000 + week * 100,
                         "output_tokens": 300,
@@ -77,6 +86,7 @@ def main() -> None:
                 tz=ZoneInfo("America/Chicago"),
                 now=now,
                 range_key=args.range,
+                snapshot=scorer.snapshot(runs, None, 10, 5.0),
             )
         )
     print(

@@ -109,6 +109,13 @@ def test_rolling_four_weeks_sums_counts_and_keeps_the_empty_weeks():
     assert rows[1]["pass_rate"] is None
     assert rows[1]["coverage"]["duration"] == 0
     assert [r["rolling4_pass_rate"] for r in rows] == [100.0, 100.0, 100.0, 100.0, 0.0]
+    assert [(r["rolling4_passes"], r["rolling4_runs"]) for r in rows] == [
+        (1, 1),
+        (1, 1),
+        (1, 1),
+        (1, 1),
+        (0, 3),
+    ]
 
 
 def test_rolling_four_is_none_when_the_four_weeks_are_empty():
@@ -209,9 +216,24 @@ def test_denials_per_100_calls_sums_only_the_runs_that_have_both():
     # 6 denials in 400 calls. A mean of per-run ratios would say 3.17, and adding
     # the run with 1000 calls would say 0.4.
     assert s["denials_per_100_calls"] == 1.5
+    assert s["denial_sample"] == {"denials": 6, "calls": 400}
     assert s["coverage"]["denials"] == 2
     assert s["coverage"]["tool_calls"] == 3
     assert s["median_tool_calls"] == 300.0
+
+
+def test_historical_hook_zeros_do_not_hide_a_reporter_without_denial_telemetry():
+    old = run(
+        "2026-11-02T10:00:00+00:00",
+        client="antigravity",
+        denials=0,
+        tool_calls=100,
+        notes="self-reported, verified by effect",
+        run_key="a" * 24,
+    )
+    assert payload([old])["summary"]["denials_per_100_calls"] is None
+    manual = dict(old, run_key="b" * 32)
+    assert payload([manual])["summary"]["denials_per_100_calls"] == 0.0
 
 
 def test_zero_denials_is_zero_and_zero_calls_has_no_rate():
@@ -223,7 +245,7 @@ def test_zero_denials_is_zero_and_zero_calls_has_no_rate():
         "summary"
     ]
     assert none["denials_per_100_calls"] is None
-    assert none["coverage"]["denials"] == 1
+    assert none["coverage"]["denials"] == 0
 
 
 def test_versions_run_oldest_first_whatever_order_they_were_stored_in():

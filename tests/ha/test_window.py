@@ -92,9 +92,9 @@ async def test_improvement_falls_back_to_the_window_without_gating_on_it(
     await hass.async_block_till_done()
     client = await hass_client_no_auth()
 
-    await _post(client, [run("v1", task_id="a", tool_calls=50)] * 3)
+    await _post(client, [run("v1", task_id="a", tool_calls=50, denials=0)] * 3)
     body = await _post(
-        client, [run("v2", "fail", task_id=t, tool_calls=50) for t in "bcd"]
+        client, [run("v2", "fail", task_id=t, tool_calls=50, denials=0) for t in "bcd"]
     )
     await hass.async_block_till_done()
     # No task in both windows: the gate has nothing to judge.
@@ -134,6 +134,26 @@ async def test_denial_classes_are_counted_and_recurring_ones_named(
     assert state.attributes["classes"] == {"hook:owner-key-guard": 2}
     per_100 = hass.states.get(PREFIX + "window_denials_per_100_tool_calls")
     assert per_100.state == "2.0"
+
+
+async def test_webhook_preserves_unobserved_denials(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
+) -> None:
+    entry = _entry()
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    client = await hass_client_no_auth()
+    prior = [run(tool_calls=50)] * 3
+    recent = [run(tool_calls=50, denials=1)] * 3
+    body = await _post(client, prior + recent)
+    assert "denials" not in entry.runtime_data.store.runs[0]
+    assert body["window"]["prior_denials_per_100_calls"] is None
+    assert body["window"]["denials_per_100_calls"] == 2.0
+    assert body["window"]["regressed"] is False
+
+    body = await _post(client, [run(tool_calls=50, denials=0)] * 3 + recent)
+    assert body["window"]["prior_denials_per_100_calls"] == 0.0
+    assert body["window"]["regressed"] is True
 
 
 async def test_malformed_denial_classes_are_refused_naming_the_field(

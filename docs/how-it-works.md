@@ -5,14 +5,16 @@ A harness is everything around a frozen model: the rules files, the hooks, the s
 
 ## The gate
 
-A version is confirmed once it has `min_runs` runs on it (default 10). The baseline is the confirmed version seen most recently, other than the current one, unless you pin one: the nearest earlier work is the likeliest to share task ids with it. The gate reports a regression when either half fires:
+A version is confirmed once it has `min_runs` settled runs on it (default 10). The baseline is the confirmed version seen most recently, other than the current one, unless you pin one. The gate reports a regression when either half fires:
 
 | Half | Fires when |
 |---|---|
-| Aggregate | The current version is confirmed and its mean per-task success rate is more than `tolerance` points (default 5) below the baseline's, with equal weight for each shared task id. Off when they share no task, and off when the model most runs reported differs between the two versions. |
-| Per task | A task id that passed on the baseline has its latest settled run on the current version fail. Fires before the current version is confirmed: one broken task is evidence on its own. |
+| Aggregate | The current version is confirmed and its mean per-task success rate is more than `tolerance` points (default 5) below the baseline's. |
+| Per task | The latest settled run of a task fails after the baseline passed that task with the same model and reasoning effort. Applies before the current version is confirmed. |
 
-Both halves judge settled runs only. A partial is work not finished: the next run on its task replaces it, and a task whose latest run is partial is open, judged by neither half until a pass or a fail settles it. Both halves judge only task ids both versions ran; the window fallback on Improvement over baseline is shown and never gated. Both halves need a baseline. Until a version other than the current one has `min_runs` runs, there is no baseline and the gate stays off; pin a version with `set_baseline` to start measuring sooner. One bad run on a fresh version never trips the aggregate half: a lucky or unlucky rollout is exploration, and a version earns a verdict only after confirmation.
+Both halves compare the same task id, model, and reasoning effort. A missing setting matches another missing setting, which lets older runs compare with peers recorded at the same level of detail. Each matched task has equal weight, and each matching configuration has equal weight within that task. The gate needs a confirmed baseline or a version pinned with `set_baseline`.
+
+A task whose latest run is partial stays open until a pass or fail settles it. A later verified completion can amend the earlier partial in the ledger. The amended row carries the corrected score, and the completing run supplies the benchmark evidence. A continuation never counts as an extra attempt or confirms an earlier harness.
 
 ### The window gate
 
@@ -20,10 +22,10 @@ A harness edited several times a day never gives one version `min_runs` runs, so
 
 | Fires when | Held when |
 |---|---|
-| The mean per-task success rate drops by more than max(`tolerance`, 150 / `window`) points, with equal weight for each shared task id, and two or more recent runs failed a task that passed in the window before | The model most runs reported differs between the windows |
-| Denials per 100 tool calls rise by 1.0 or more, with at least 100 calls on each side. Counted per 100 calls because one long span raises a per-run count | |
+| The matched per-task success rate drops by more than max(`tolerance`, 150 / `window`) points and at least two recent runs fail a task that passed with the same model and reasoning effort in the prior window. | No matching task and model settings. |
+| The denial rate rises by at least 1 per 100 calls, with at least 100 measured calls on each side. Each contributing settled run must report both denials and a positive call count. | The most reported model differs between the windows. |
 
-Nothing is compared until there are twice `window` runs. The window judges settled runs too, each window on its own. Raw success rates still count every run, a partial as not passed; the comparison averages task rates so repeat frequency does not change it. The repair issue lists the versions in the window and the recurring denial classes.
+Nothing is compared until there are twice `window` recorded runs. Each window judges its settled runs. Descriptive charts use the ledger outcomes and show the number of runs behind each rate. The repair issue lists the versions in the window and the recurring denial classes.
 
 ## Harness issues
 

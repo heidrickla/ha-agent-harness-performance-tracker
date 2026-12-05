@@ -52,7 +52,7 @@ const check = (value, label) => {
 };
 try {
   browser = await chromium.launch({ executablePath: browserPath, args: ['--no-sandbox'] });
-  for (const width of [432, 390, 1280]) {
+  for (const width of [390, 432, 840, 1280]) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 600 });
     const page = await context.newPage();
     const errors = [];
@@ -111,6 +111,16 @@ try {
     check(await page.evaluate(() => [...panel.shadowRoot.querySelectorAll('svg text')].every((text) => getComputedStyle(text).fill === getComputedStyle(panel.shadowRoot.querySelector('.wrap')).getPropertyValue('--muted').trim() || getComputedStyle(text).fill !== 'rgb(0, 0, 0)')), width + ': dark chart labels stay readable');
     check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && panel.scrollWidth <= panel.clientWidth + 1), width + ': no horizontal overflow');
     check(await page.evaluate(() => panel.shadowRoot.querySelectorAll('svg[aria-label]').length >= 8), width + ': graphical metrics present');
+    const gates = page.locator('[data-regression-checks]');
+    check(await gates.locator('.gate-row').count() === 3
+      && (await gates.innerText()).includes('Waiting for 20 runs')
+      && (await gates.innerText()).includes('settled runs'), width + ': current regression evidence shows sample sizes and readiness');
+    await page.getByRole('group', { name: /Pass rate over the last four calendar weeks/ }).press('End');
+    check((await page.locator('.tip').innerText()).includes(' of '), width + ': rolling chart details show the measured run counts');
+    await page.getByRole('group', { name: /Denials per 100 tool calls each week/ }).press('End');
+    const denialDetails = await page.locator('.tip').innerText();
+    check(denialDetails.includes('denials /') && denialDetails.includes('Antigravity: no calls with denial data'), width + ': denial chart distinguishes measured calls from unknown coverage');
+    await page.keyboard.press('Escape');
     check(await page.evaluate(() => [...panel.shadowRoot.querySelectorAll('[data-harness-trend] circle[aria-label]')].reduce((n, circle) => n + Number(circle.getAttribute('aria-label').match(/of ([0-9,]+) runs/)[1].replaceAll(',', '')), 0) === panel._data.agents.reduce((n, a) => n + a.summary.runs, 0)), width + ': grouped trend counts every run');
     await page.evaluate(() => panel.shadowRoot.querySelector('[data-version-toggle]').focus());
     await page.keyboard.press('Enter');
@@ -123,6 +133,7 @@ try {
     check(await page.evaluate(() => !panel.shadowRoot.querySelector('.tip').hidden), width + ': keyboard graph details');
     await page.keyboard.press('Escape');
     check(await page.evaluate(() => panel.shadowRoot.querySelector('.tip').hidden), width + ': keyboard dismiss');
+    await page.evaluate(() => panel.shadowRoot.activeElement?.blur());
     await page.screenshot({ path: join(output, String(width) + '-dark.png'), fullPage: true });
     // The toggle cycles dark, light and Home Assistant default, naming the next mode.
     const theme = () => page.evaluate(() => {
@@ -159,9 +170,16 @@ try {
     check(t.mode === 'dark' && t.text === 'Light theme', width + ': cycle returns to dark');
     await page.evaluate(() => [...panel.shadowRoot.querySelectorAll('button')].find((x) => x.textContent.startsWith('30 days')).click());
     await page.waitForFunction(() => panel._data.range === '30d' && !panel._loading);
-    check(await page.evaluate(() => panel._data.range === '30d'), width + ': range uses API');
+    check(await page.evaluate(() => panel._data.range === '30d') && await gates.locator('.gate-row').count() === 3
+      && (await gates.innerText()).includes('all retained history'), width + ': range uses API and keeps the current gate scope explicit');
+    const colors = await page.locator('.eff').first().locator('.row .dot').evaluateAll((dots) =>
+      dots.map((dot) => getComputedStyle(dot).backgroundColor));
+    check(new Set(colors).size === 3, width + ': three agents have distinct chart colors');
     await page.evaluate(() => [...panel.shadowRoot.querySelectorAll('button')].find((x) => x.textContent.startsWith('Codex')).click());
     check(await page.evaluate(() => panel.shadowRoot.querySelector('.tiles').textContent.includes('Not reported')), width + ': unreported issues stay unknown');
+    check(await gates.locator('.gate-row').count() === 1 && (await gates.innerText()).includes('Codex'), width + ': agent filter scopes regression evidence');
+    check(await page.locator('.eff').first().locator('.row .dot').evaluate((dot) =>
+      getComputedStyle(dot).backgroundColor) === colors[1], width + ': the agent retains its color after filtering');
     const before = await page.evaluate(() => window._calls);
     await page.evaluate(async () => { window._polls.values().next().value(); await new Promise((r) => setTimeout(r, 0)); });
     check(await page.evaluate(() => window._calls) > before, width + ': visible-page refresh');

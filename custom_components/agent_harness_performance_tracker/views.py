@@ -63,6 +63,7 @@ class DashboardView(HomeAssistantView):
                 tz=tz,
                 now=now,
                 range_key=range_key,
+                snapshot=entry.runtime_data.coordinator.data,
             )
             for entry in hass.config_entries.async_loaded_entries(DOMAIN)
         ]

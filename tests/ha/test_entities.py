@@ -279,7 +279,8 @@ async def test_every_entity_has_a_value_after_a_full_run(
     assert improvement.attributes["basis"] is None
     version = hass.states.get(PREFIX + "harness_version")
     assert version.attributes["runs_on_version"] == 1
-    assert version.attributes["confirmed"] is True
+    assert version.attributes["settled_runs_on_version"] == 0
+    assert version.attributes["confirmed"] is False
 
 
 async def test_figures_that_removal_lowers_are_totals(

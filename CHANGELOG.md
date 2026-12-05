@@ -2,6 +2,19 @@
 
 Newest first, in the style of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Show current regression evidence in the dashboard, including matched tasks, settled runs, and measured tool calls. Show sample counts in rolling pass-rate and denial chart details.
+
+### Fixed
+
+- Match repeatable tasks by model and reasoning effort before judging a harness regression.
+- Count independent settled attempts for harness confirmation and regression scoring. A partial completed later keeps its corrected ledger score.
+- Preserve missing denial telemetry through ingestion. Compute denial rates from runs with both counts.
+- Keep effort and cost values readable in narrow cards. Keep agent colors distinct and stable when filtering.
+
 ## [0.10.2] - 2026-12-04
 
 ### Fixed

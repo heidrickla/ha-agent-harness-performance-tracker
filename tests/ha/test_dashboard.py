@@ -158,6 +158,7 @@ async def test_the_payload_holds_the_agent_figures_and_none_of_the_secrets(
         "verified_rate": 50.0,
         "versions": 2,
         "denials_per_100_calls": 1.0,
+        "denial_sample": {"denials": 2, "calls": 200},
         "median_duration_s": 60.0,
         "median_tool_calls": 200.0,
         "median_tokens": 1500.0,
@@ -195,6 +196,11 @@ async def test_the_payload_holds_the_agent_figures_and_none_of_the_secrets(
         {"name": "m1", "runs": 2, "passes": 1, "partials": 1, "fails": 0}
     ]
     assert agent["harness_issues"] == {"open": None, "resolved": None}
+    gate = agent["gate_evidence"]
+    assert gate["version"]["current"] == "v2"
+    assert gate["version"]["settled_runs"] == 0
+    assert gate["window"]["ready"] is False
+    assert gate["window"]["recent_denials"] == {"denials": 2, "calls": 200}
 
 
 async def test_the_range_follows_the_server_clock(
