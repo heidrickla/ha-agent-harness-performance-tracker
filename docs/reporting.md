@@ -87,6 +87,8 @@ For checks that only run on dispatch, add `--workflow-run ID` and pass the job n
 
 For a historical receipt, give `--historical-window START END` from the original run and name each source workflow with `--workflow-run`. The verifier checks the original push or dispatch event, its recorded branch and commit, both timestamps, and every named job. It then works after the branch advances. Use the required jobs from the original delivery. Repeat `--workflow-run` when the tests and builds ran in separate workflows.
 
+When two selected workflows use the same job name, qualify it with the workflow run ID, as in `--require-check 3689:rust --require-check 3690:rust`.
+
 ### The harness report
 
 A second kind of body on the same webhook, for the harness checker's findings. A body with `"kind": "harness_report"` is a report; a body with no kind is a run.
