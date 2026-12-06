@@ -85,8 +85,62 @@ def protected_checks(prefix: str, ref: str) -> set[str]:
     return required
 
 
+def successful_checks(
+    rows: object, required: set[str], name_field: str, result_field: str
+) -> str:
+    if not isinstance(rows, list):
+        raise ValueError("the Forge API did not return individual checks")
+    identifiers = []
+    for name in sorted(required):
+        matches = [
+            row for row in rows if isinstance(row, dict) and row.get(name_field) == name
+        ]
+        if len(matches) != 1 or matches[0].get(result_field) != "success":
+            raise ValueError(f"required CI check did not pass: {name}")
+        check_id = matches[0].get("id")
+        if type(check_id) is not int or check_id < 1:
+            raise ValueError(f"required CI check has no receipt ID: {name}")
+        identifiers.append(str(check_id))
+    return ", ".join(identifiers)
+
+
+def commit_checks(prefix: str, commit: str, required: set[str]) -> str:
+    report = forge_read(f"{prefix}/commits/{commit}/status")
+    if not isinstance(report, dict) or report.get("sha") != commit:
+        raise ValueError(
+            "the reported CI result does not identify the requested commit"
+        )
+    return successful_checks(report.get("statuses"), required, "context", "status")
+
+
+def workflow_checks(
+    prefix: str, run_id: int, ref: str, commit: str, required: set[str]
+) -> str:
+    path = f"{prefix}/actions/runs/{run_id}"
+    run = forge_read(path)
+    if (
+        not isinstance(run, dict)
+        or run.get("id") != run_id
+        or run.get("head_sha") != commit
+        or run.get("head_branch") != ref
+        or run.get("status") != "completed"
+    ):
+        raise ValueError(
+            "the completed workflow run must belong to the delivery branch and commit"
+        )
+    reply = forge_read(f"{path}/jobs")
+    rows = reply.get("jobs") if isinstance(reply, dict) else None
+    if isinstance(rows, list):
+        rows = [
+            row
+            for row in rows
+            if isinstance(row, dict) and row.get("status") == "completed"
+        ]
+    return successful_checks(rows, required, "name", "conclusion")
+
+
 def ci_verification(
-    repo: str, ref: str, commit: str, required: list[str]
+    repo: str, ref: str, commit: str, required: list[str], run_id: int | None = None
 ) -> dict[str, str]:
     """Verify every required check on the exact commit delivered on the ref."""
     if (
@@ -107,28 +161,16 @@ def ci_verification(
         raise ValueError("required check names must contain 1 to 180 characters")
 
     prefix = f"/repos/{repo}"
-    policy = set(required) | protected_checks(prefix, ref)
-    report = forge_read(f"{prefix}/commits/{commit}/status")
-    if not isinstance(report, dict) or report.get("sha") != commit:
-        raise ValueError(
-            "the reported CI result does not identify the requested commit"
-        )
-    statuses = report.get("statuses")
-    if not isinstance(statuses, list):
-        raise ValueError("the Forge API did not return individual checks")
-    identifiers = []
-    for name in sorted(policy):
-        matches = [
-            row
-            for row in statuses
-            if isinstance(row, dict) and row.get("context") == name
-        ]
-        if len(matches) != 1 or matches[0].get("status") != "success":
-            raise ValueError(f"required CI check did not pass: {name}")
-        check_id = matches[0].get("id")
-        if type(check_id) is not int or check_id < 1:
-            raise ValueError(f"required CI check has no receipt ID: {name}")
-        identifiers.append(str(check_id))
+    protected = protected_checks(prefix, ref)
+    if run_id is None:
+        checks = commit_checks(prefix, commit, set(required) | protected)
+        details = f"status IDs {checks}"
+    else:
+        jobs = workflow_checks(prefix, run_id, ref, commit, set(required))
+        details = f"workflow run {run_id}, job IDs {jobs}"
+        if protected:
+            checks = commit_checks(prefix, commit, protected)
+            details += f", protected status IDs {checks}"
     git_ref = f"refs/heads/{ref}"
     refs = forge_read(f"{prefix}/git/{git_ref}")
     if not isinstance(refs, list):
@@ -147,7 +189,7 @@ def ci_verification(
     return {
         "kind": "ci",
         "target": repo,
-        "reference": f"Forge {ref} @ {commit}, status IDs {', '.join(identifiers)}",
+        "reference": f"Forge {ref} @ {commit}, {details}",
     }
 
 
@@ -206,6 +248,9 @@ def main(argv: list[str]) -> int:
     )
     parser.add_argument("--commit", help="exact delivered commit for Forge evidence")
     parser.add_argument(
+        "--workflow-run", type=int, help="specific Forge Actions run ID"
+    )
+    parser.add_argument(
         "--require-check", action="append", default=[], help="required CI context"
     )
     parser.add_argument("--observed-after", help="earliest accepted HA observation")
@@ -217,13 +262,21 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     if args.forge_repo and (not args.commit or not args.require_check):
         parser.error("Forge evidence needs --commit and at least one --require-check")
-    if args.expect_state and (args.commit or args.require_check):
-        parser.error("--commit and --require-check go with --forge-repo")
+    if args.expect_state and (args.commit or args.require_check or args.workflow_run):
+        parser.error("CI options go with --forge-repo")
+    if args.workflow_run is not None and args.workflow_run < 1:
+        parser.error("--workflow-run needs a positive ID")
     if bool(args.expect_state) != bool(args.observed_after):
         parser.error("--expect-state and --observed-after must be given together")
     try:
         evidence = (
-            ci_verification(args.forge_repo, args.ref, args.commit, args.require_check)
+            ci_verification(
+                args.forge_repo,
+                args.ref,
+                args.commit,
+                args.require_check,
+                args.workflow_run,
+            )
             if args.forge_repo
             else state_verification(args.expect_state, args.observed_after)
         )

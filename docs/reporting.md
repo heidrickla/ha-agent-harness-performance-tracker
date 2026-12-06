@@ -83,6 +83,8 @@ python tools/verify_run.py --config-entry ENTRY --run-key RUN --expect-state sen
 
 Use `--outcome partial` for evidence scoped to an open partial. Pass the expected commit and check names from the job that delivered the work. The verifier requires each named CI job and any applicable Forge branch protection checks to pass on the full commit. It confirms that the delivery branch points to that commit. A successful aggregate status can still include skipped jobs. For a deployment, use its start time as `--observed-after`. The live state must match and its report must be at least that recent. `--dry-run` checks the source and prints the proposed receipt. A successful submission prints the exact receipt, entry and run key for later inspection or clearing.
 
+For checks that only run on dispatch, add `--workflow-run ID` and pass the job names shown on that run as `--require-check` values. The verifier reads each job result directly and checks that the workflow ran on the delivered commit and branch.
+
 ### The harness report
 
 A second kind of body on the same webhook, for the harness checker's findings. A body with `"kind": "harness_report"` is a report; a body with no kind is a run.
