@@ -171,6 +171,8 @@ def test_pending_same_commit_push_does_not_reuse_earlier_job(monkeypatch, capsys
     ("steps", "code"),
     [
         ([], 1),
+        ([("pytest", 0, "completed", "success")], 0),
+        ([("pytest", -1, "completed", "success")], 1),
         ([("pytest", 3, "completed", "skipped")], 1),
         ([("pytest", 3, "in_progress", "success")], 1),
         (
@@ -223,7 +225,8 @@ def test_required_step_uses_its_own_result(monkeypatch, capsys, steps, code):
     if code:
         assert "required CI step did not pass: 32:Tests / pytest" in result.err
     else:
-        assert "workflow run 32, job IDs 19, steps 19/3" in result.out
+        number = next(number for name, number, *_ in steps if name == "pytest")
+        assert f"workflow run 32, job IDs 19, steps 19/{number}" in result.out
 
 
 def test_ci_ref_must_hold_the_checked_commit(monkeypatch, capsys):
