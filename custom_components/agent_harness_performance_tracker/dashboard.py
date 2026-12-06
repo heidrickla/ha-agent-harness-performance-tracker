@@ -79,7 +79,10 @@ def metrics(runs: list[Run]) -> dict[str, Any]:
     """
     outcomes = Counter(r.get(FIELD_OUTCOME) for r in runs)
     verification = Counter(verification_status(r) for r in runs)
-    verified = verification["evidence_verified"] + verification["human_confirmed"]
+    verified = sum(
+        verification[status]
+        for status in ("evidence_verified", "human_confirmed", "completed_later")
+    )
     durations = [d for r in runs if (d := _number(r.get(FIELD_DURATION))) is not None]
     calls = [c for r in runs if (c := _number(r.get(FIELD_TOOL_CALLS))) is not None]
     tokens = [t for r in runs if (t := _tokens(r)) is not None]
@@ -96,6 +99,8 @@ def metrics(runs: list[Run]) -> dict[str, Any]:
         "verified_runs": verified,
         "evidence_verified_runs": verification["evidence_verified"],
         "human_confirmed_runs": verification["human_confirmed"],
+        "completed_later_runs": verification["completed_later"],
+        "verification_failed_runs": verification["verification_failed"],
         "self_reported_runs": verification["self_reported"],
         "pass_rate": _rate(outcomes[OUTCOME_PASS], len(runs)),
         "verified_rate": _rate(verified, len(runs)),

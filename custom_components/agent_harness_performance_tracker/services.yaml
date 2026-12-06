@@ -251,6 +251,8 @@ verify_run:
           options:
             - ci
             - readback
+            - later_completion
+            - review_failed
     target:
       required: true
       selector:
