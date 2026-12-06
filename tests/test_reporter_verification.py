@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from tools import verify_run as verifier
 
 COMMIT = "a" * 40
@@ -160,6 +162,79 @@ def test_explicit_workflow_run_checks_actual_jobs(monkeypatch, capsys):
         == 1
     )
     assert "delivery branch and commit" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("second_event", "second_end", "second_job", "error"),
+    [
+        ("workflow_dispatch", "20:30:00", "Build", None),
+        ("pull_request", "20:30:00", "Build", "historical window"),
+        ("push", "21:30:00", "Build", "historical window"),
+        ("push", "20:30:00", "Tests", "required CI check did not pass: Build"),
+    ],
+)
+def test_historical_jobs_use_delivery_events_in_the_original_window(
+    monkeypatch, capsys, second_event, second_end, second_job, error
+):
+    def forge(path):
+        if path.endswith("/32/jobs"):
+            return {
+                "jobs": [
+                    {
+                        "id": 19,
+                        "name": "Tests",
+                        "status": "completed",
+                        "conclusion": "success",
+                    },
+                ]
+            }
+        if path.endswith("/33/jobs"):
+            return {
+                "jobs": [
+                    {
+                        "id": 25,
+                        "name": second_job,
+                        "status": "completed",
+                        "conclusion": "success",
+                    },
+                ]
+            }
+        assert "/actions/runs/" in path
+        run_id = int(path.rsplit("/", 1)[1])
+        return {
+            "id": run_id,
+            "head_sha": COMMIT,
+            "head_branch": "main",
+            "status": "completed",
+            "event": "push" if run_id == 32 else second_event,
+            "created_at": "2026-12-05T20:00:00+00:00",
+            "updated_at": f"2026-12-05T{second_end}+00:00",
+        }
+
+    monkeypatch.setattr(verifier, "forge_read", forge)
+    code = verifier.main(
+        [
+            *CI_ARGS,
+            "--require-check",
+            "Build",
+            "--workflow-run",
+            "32",
+            "--workflow-run",
+            "33",
+            "--historical-window",
+            "2026-12-05T19:00:00Z",
+            "2026-12-05T21:00:00Z",
+            "--dry-run",
+        ]
+    )
+    output = capsys.readouterr()
+    if error:
+        assert code == 1
+        assert error in output.err
+    else:
+        assert code == 0
+        assert "Historical Forge main" in output.out
+        assert "workflow runs 32, 33, job IDs 25, 19" in output.out
 
 
 def test_readback_compares_live_value_but_does_not_store_it(monkeypatch, capsys):

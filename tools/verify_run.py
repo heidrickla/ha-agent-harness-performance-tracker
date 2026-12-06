@@ -113,9 +113,13 @@ def commit_checks(prefix: str, commit: str, required: set[str]) -> str:
     return successful_checks(report.get("statuses"), required, "context", "status")
 
 
-def workflow_checks(
-    prefix: str, run_id: int, ref: str, commit: str, required: set[str]
-) -> str:
+def workflow_jobs(
+    prefix: str,
+    run_id: int,
+    ref: str,
+    commit: str,
+    historical_window: tuple[datetime, datetime] | None = None,
+) -> list[dict]:
     path = f"{prefix}/actions/runs/{run_id}"
     run = forge_read(path)
     if (
@@ -128,19 +132,53 @@ def workflow_checks(
         raise ValueError(
             "the completed workflow run must belong to the delivery branch and commit"
         )
+    if historical_window is not None:
+        start, end = historical_window
+        if (
+            run.get("event") not in ("push", "workflow_dispatch")
+            or not start
+            <= source_time(run.get("created_at"))
+            <= source_time(run.get("updated_at"))
+            <= end
+        ):
+            raise ValueError(
+                "the workflow does not prove delivery within the historical window"
+            )
     reply = forge_read(f"{path}/jobs")
     rows = reply.get("jobs") if isinstance(reply, dict) else None
-    if isinstance(rows, list):
-        rows = [
-            row
-            for row in rows
-            if isinstance(row, dict) and row.get("status") == "completed"
-        ]
-    return successful_checks(rows, required, "name", "conclusion")
+    if not isinstance(rows, list):
+        raise ValueError("the Forge API did not return workflow jobs")
+    return [
+        row
+        for row in rows
+        if isinstance(row, dict) and row.get("status") == "completed"
+    ]
+
+
+def workflow_evidence(
+    prefix: str,
+    run_ids: tuple[int, ...],
+    ref: str,
+    commit: str,
+    required: set[str],
+    historical_window: tuple[datetime, datetime] | None,
+) -> str:
+    rows = []
+    for run_id in run_ids:
+        rows.extend(workflow_jobs(prefix, run_id, ref, commit, historical_window))
+    jobs = successful_checks(rows, required, "name", "conclusion")
+    runs = ", ".join(map(str, run_ids))
+    label = "workflow run" if len(run_ids) == 1 else "workflow runs"
+    return f"{label} {runs}, job IDs {jobs}"
 
 
 def ci_verification(
-    repo: str, ref: str, commit: str, required: list[str], run_id: int | None = None
+    repo: str,
+    ref: str,
+    commit: str,
+    required: list[str],
+    run_ids: tuple[int, ...] = (),
+    historical_window: tuple[datetime, datetime] | None = None,
 ) -> dict[str, str]:
     """Verify every required check on the exact commit delivered on the ref."""
     if (
@@ -159,15 +197,28 @@ def ci_verification(
         raise ValueError("give one to twenty distinct required CI checks")
     if any(not name.strip() or len(name) > 180 for name in required):
         raise ValueError("required check names must contain 1 to 180 characters")
+    if len(run_ids) > 10 or len(run_ids) != len(set(run_ids)):
+        raise ValueError("give at most ten distinct workflow run IDs")
 
     prefix = f"/repos/{repo}"
+    if historical_window is not None:
+        if not run_ids:
+            raise ValueError("historical CI evidence needs an explicit workflow run")
+        details = workflow_evidence(
+            prefix, run_ids, ref, commit, set(required), historical_window
+        )
+        return {
+            "kind": "ci",
+            "target": repo,
+            "reference": f"Historical Forge {ref} @ {commit}, {details}",
+        }
+
     protected = protected_checks(prefix, ref)
-    if run_id is None:
+    if not run_ids:
         checks = commit_checks(prefix, commit, set(required) | protected)
         details = f"status IDs {checks}"
     else:
-        jobs = workflow_checks(prefix, run_id, ref, commit, set(required))
-        details = f"workflow run {run_id}, job IDs {jobs}"
+        details = workflow_evidence(prefix, run_ids, ref, commit, set(required), None)
         if protected:
             checks = commit_checks(prefix, commit, protected)
             details += f", protected status IDs {checks}"
@@ -248,7 +299,17 @@ def main(argv: list[str]) -> int:
     )
     parser.add_argument("--commit", help="exact delivered commit for Forge evidence")
     parser.add_argument(
-        "--workflow-run", type=int, help="specific Forge Actions run ID"
+        "--workflow-run",
+        type=int,
+        action="append",
+        default=[],
+        help="specific Forge Actions run ID; repeat for split workflows",
+    )
+    parser.add_argument(
+        "--historical-window",
+        nargs=2,
+        metavar=("START", "END"),
+        help="original delivery window with time zones for an older workflow receipt",
     )
     parser.add_argument(
         "--require-check", action="append", default=[], help="required CI context"
@@ -264,18 +325,31 @@ def main(argv: list[str]) -> int:
         parser.error("Forge evidence needs --commit and at least one --require-check")
     if args.expect_state and (args.commit or args.require_check or args.workflow_run):
         parser.error("CI options go with --forge-repo")
-    if args.workflow_run is not None and args.workflow_run < 1:
+    if any(run_id < 1 for run_id in args.workflow_run):
         parser.error("--workflow-run needs a positive ID")
+    if args.historical_window and (not args.forge_repo or not args.workflow_run):
+        parser.error("--historical-window needs a Forge repo and --workflow-run")
     if bool(args.expect_state) != bool(args.observed_after):
         parser.error("--expect-state and --observed-after must be given together")
     try:
+        window = (
+            (
+                source_time(args.historical_window[0]),
+                source_time(args.historical_window[1]),
+            )
+            if args.historical_window
+            else None
+        )
+        if window and window[0] > window[1]:
+            raise ValueError("the historical window starts after it ends")
         evidence = (
             ci_verification(
                 args.forge_repo,
                 args.ref,
                 args.commit,
                 args.require_check,
-                args.workflow_run,
+                tuple(args.workflow_run),
+                window,
             )
             if args.forge_repo
             else state_verification(args.expect_state, args.observed_after)
