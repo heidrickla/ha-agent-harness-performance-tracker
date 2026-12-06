@@ -90,7 +90,7 @@ def successful_checks(
 ) -> str:
     if not isinstance(rows, list):
         raise ValueError("the Forge API did not return individual checks")
-    identifiers = []
+    identifiers: dict[int, None] = {}
     for name in sorted(required):
         matches = [
             row for row in rows if isinstance(row, dict) and row.get(name_field) == name
@@ -100,8 +100,8 @@ def successful_checks(
         check_id = matches[0].get("id")
         if type(check_id) is not int or check_id < 1:
             raise ValueError(f"required CI check has no receipt ID: {name}")
-        identifiers.append(str(check_id))
-    return ", ".join(identifiers)
+        identifiers[check_id] = None
+    return ", ".join(map(str, identifiers))
 
 
 def commit_checks(prefix: str, commit: str, required: set[str]) -> str:
@@ -165,7 +165,13 @@ def workflow_evidence(
 ) -> str:
     rows = []
     for run_id in run_ids:
-        rows.extend(workflow_jobs(prefix, run_id, ref, commit, historical_window))
+        jobs = workflow_jobs(prefix, run_id, ref, commit, historical_window)
+        rows.extend(jobs)
+        rows.extend(
+            {**job, "name": f"{run_id}:{job['name']}"}
+            for job in jobs
+            if isinstance(job.get("name"), str)
+        )
     jobs = successful_checks(rows, required, "name", "conclusion")
     runs = ", ".join(map(str, run_ids))
     label = "workflow run" if len(run_ids) == 1 else "workflow runs"

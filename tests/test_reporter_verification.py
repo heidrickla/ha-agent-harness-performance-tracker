@@ -237,6 +237,40 @@ def test_historical_jobs_use_delivery_events_in_the_original_window(
         assert "workflow runs 32, 33, job IDs 25, 19" in output.out
 
 
+def test_workflow_id_disambiguates_jobs_sharing_a_name(monkeypatch):
+    def forge(path):
+        if path.endswith("/branch_protections"):
+            return []
+        if "/git/refs/" in path:
+            return [{"ref": "refs/heads/main", "object": {"sha": COMMIT}}]
+        if path.endswith("/jobs"):
+            number = int(path.split("/")[-2])
+            return {
+                "jobs": [
+                    {
+                        "id": number + 100,
+                        "name": "Tests",
+                        "status": "completed",
+                        "conclusion": "success",
+                    }
+                ]
+            }
+        return {
+            "id": int(path.rsplit("/", 1)[1]),
+            "head_sha": COMMIT,
+            "head_branch": "main",
+            "status": "completed",
+        }
+
+    monkeypatch.setattr(verifier, "forge_read", forge)
+    with pytest.raises(ValueError, match="required CI check did not pass"):
+        verifier.ci_verification("owner/project", "main", COMMIT, ["Tests"], (32, 33))
+    receipt = verifier.ci_verification(
+        "owner/project", "main", COMMIT, ["32:Tests", "33:Tests"], (32, 33)
+    )
+    assert "job IDs 132, 133" in receipt["reference"]
+
+
 def test_readback_compares_live_value_but_does_not_store_it(monkeypatch, capsys):
     argv = [
         "--config-entry",
