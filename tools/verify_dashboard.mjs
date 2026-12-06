@@ -36,9 +36,10 @@ for (const [name, expected] of Object.entries({
 }
 const themeCss = readFileSync(join(themeRoot, 'theme.css'));
 const server = http.createServer((req, res) => {
-  if (req.url === '/airgap-theme/theme.css') { res.setHeader('Content-Type', 'text/css'); res.end(themeCss); return; }
-  res.setHeader('Content-Type', req.url === '/panel.js' ? 'text/javascript' : 'text/html');
-  res.end(req.url === '/panel.js' ? moduleText : '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{margin:0}body>p{margin:0;padding:8px;background:#222;color:#eee;font:14px system-ui}</style><p>Controlled verification fixture</p><script type="module" src="/panel.js"></script>');
+  const path = new URL(req.url, 'http://localhost').pathname;
+  if (path === '/airgap-theme/theme.css') { res.setHeader('Content-Type', 'text/css'); res.end(themeCss); return; }
+  res.setHeader('Content-Type', path === '/panel.js' ? 'text/javascript' : 'text/html');
+  res.end(path === '/panel.js' ? moduleText : '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{margin:0}body>p{margin:0;padding:8px;background:#222;color:#eee;font:14px system-ui}</style><p>Controlled verification fixture</p><script type="module" src="/panel.js"></script>');
 });
 await new Promise((done) => server.listen(0, '127.0.0.1', done));
 const origin = 'http://127.0.0.1:' + server.address().port;
@@ -74,8 +75,15 @@ try {
     });
     await page.goto(origin);
     await page.evaluate(async ({ data, narrow }) => {
-      await customElements.whenDefined('agent-harness-performance-panel');
-      const panel = document.createElement('agent-harness-performance-panel');
+      const previousName = 'agent-harness-performance-panel';
+      await customElements.whenDefined(previousName);
+      const revision = 'f0123456789abcde';
+      const currentName = previousName + '-' + revision;
+      await import('/panel.js?rev=' + revision);
+      if (!customElements.get(currentName) || customElements.get(currentName) === customElements.get(previousName)) {
+        throw new Error('the updated panel must coexist with a previously loaded element');
+      }
+      const panel = document.createElement(currentName);
       window.panel = panel;
       window._calls = 0;
       panel.narrow = narrow;
@@ -100,6 +108,7 @@ try {
     }, { data, narrow: width < 600 });
     await page.waitForFunction(() => panel.shadowRoot.querySelectorAll('.card').length >= 8);
     check(errors.length === 0, width + ': real API-shaped payload renders');
+    check(await page.evaluate(() => panel.localName.endsWith('-f0123456789abcde')), width + ': updated panel replaces the older element on navigation');
     const partialTile = page.locator('.tile').filter({ has: page.getByRole('heading', { name: 'Open partials', exact: true }) });
     const openPartials = data.all.agents.reduce((n, agent) => n + agent.summary.open_partials, 0);
     check((await partialTile.locator('.v').textContent()) === openPartials.toLocaleString(), width + ': headline reports open partials');

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 from pathlib import Path
 
 from homeassistant.components import frontend, panel_custom
@@ -15,10 +16,16 @@ from .const import (
     PANEL_TITLE,
     PANEL_URL,
     STATIC_URL,
-    VERSION,
 )
 
 FRONTEND = Path(__file__).parent / "frontend"
+
+
+def _asset_revision() -> str:
+    digest = sha256()
+    for path in (PANEL_MODULE, "airgap-theme/theme.css"):
+        digest.update(sha256((FRONTEND / path).read_bytes()).digest())
+    return digest.hexdigest()[:16]
 
 
 async def async_setup_static(hass: HomeAssistant) -> None:
@@ -30,16 +37,17 @@ async def async_setup_static(hass: HomeAssistant) -> None:
 
 async def async_register(hass: HomeAssistant) -> None:
     """Add the panel, once however many entries are loaded."""
+    revision = await hass.async_add_executor_job(_asset_revision)
     if frontend.async_panel_exists(hass, PANEL_URL):
         return
     await panel_custom.async_register_panel(
         hass,
         frontend_url_path=PANEL_URL,
-        webcomponent_name=PANEL_ELEMENT,
+        webcomponent_name=f"{PANEL_ELEMENT}-{revision}",
         sidebar_title=PANEL_TITLE,
         sidebar_icon=PANEL_ICON,
-        # The version busts the browser's copy after an update.
-        module_url=f"{STATIC_URL}/{PANEL_MODULE}?v={VERSION}",
+        # A loaded page can retain both a module and its custom element.
+        module_url=f"{STATIC_URL}/{PANEL_MODULE}?rev={revision}",
         require_admin=True,
     )
 

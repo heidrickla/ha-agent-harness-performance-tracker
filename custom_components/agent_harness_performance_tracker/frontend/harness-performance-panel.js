@@ -1,6 +1,11 @@
 // Agent Harness Performance panel. Labels are text, and all assets are served locally.
 // The shared Airgap stylesheet is vendored unchanged; selectors are scoped to this shadow root.
-const themeResponse = await fetch(new URL("./airgap-theme/theme.css", import.meta.url));
+const moduleUrl = new URL(import.meta.url);
+const inputRevision = moduleUrl.searchParams.get("rev");
+const revision = /^[0-9a-f]{16}$/.test(inputRevision ?? "") ? inputRevision : null;
+const themeUrl = new URL("./airgap-theme/theme.css", moduleUrl);
+if (revision) themeUrl.searchParams.set("rev", revision);
+const themeResponse = await fetch(themeUrl);
 if (!themeResponse.ok) throw new Error("The shared dashboard theme could not be loaded.");
 // Element selectors only: a hyphen before the word marks a name such as --ha-font-family-body.
 const AIRGAP_CSS = (await themeResponse.text()).replaceAll(":root", ":host").replace(/(?<![\w-])body\b/g, ".wrap").replace(/(?<![\w-])html\b/g, ":host");
@@ -829,6 +834,7 @@ class AgentHarnessPerformancePanel extends HTMLElement {
   }
 }
 
-if (!customElements.get("agent-harness-performance-panel")) {
-  customElements.define("agent-harness-performance-panel", AgentHarnessPerformancePanel);
+const panelName = revision ? `agent-harness-performance-panel-${revision}` : "agent-harness-performance-panel";
+if (!customElements.get(panelName)) {
+  customElements.define(panelName, AgentHarnessPerformancePanel);
 }

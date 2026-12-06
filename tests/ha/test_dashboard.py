@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 from datetime import timedelta
+from hashlib import sha256
 from http import HTTPStatus
 from typing import Any
 from unittest.mock import patch
@@ -346,14 +347,22 @@ async def test_the_admin_panel_loads_the_module_the_integration_serves(
     await _setup(hass, config_entry)
     panel = hass.data[frontend.DATA_PANELS][PANEL_URL]
     assert panel.require_admin is True
-    assert panel.config["_panel_custom"]["name"] == "agent-harness-performance-panel"
-    module_url = panel.config["_panel_custom"]["module_url"]
-    assert module_url.startswith(
-        "/agent_harness_performance_tracker_static/harness-performance-panel.js?v="
-    )
-    resp = await (await hass_client()).get(module_url)
-    assert resp.status == HTTPStatus.OK
-    assert "agent-harness-performance-panel" in await resp.text()
+    config = panel.config["_panel_custom"]
+    module_url = config["module_url"]
+    static = "/agent_harness_performance_tracker_static"
+    prefix = f"{static}/harness-performance-panel.js?rev="
+    assert module_url.startswith(prefix)
+    revision = module_url.removeprefix(prefix)
+    client = await hass_client()
+    module = await client.get(module_url)
+    stylesheet = await client.get(f"{static}/airgap-theme/theme.css?rev={revision}")
+    assert module.status == stylesheet.status == HTTPStatus.OK
+    js = await module.read()
+    css = await stylesheet.read()
+    assert b"agent-harness-performance-panel" in js
+    expected = sha256(sha256(js).digest() + sha256(css).digest()).hexdigest()[:16]
+    assert revision == expected
+    assert config["name"] == f"agent-harness-performance-panel-{revision}"
 
 
 async def test_one_panel_for_two_entries_goes_with_the_last_one(
