@@ -100,6 +100,9 @@ try {
     }, { data, narrow: width < 600 });
     await page.waitForFunction(() => panel.shadowRoot.querySelectorAll('.card').length >= 8);
     check(errors.length === 0, width + ': real API-shaped payload renders');
+    const partialTile = page.locator('.tile').filter({ has: page.getByRole('heading', { name: 'Open partials', exact: true }) });
+    const openPartials = data.all.agents.reduce((n, agent) => n + agent.summary.open_partials, 0);
+    check((await partialTile.locator('.v').textContent()) === openPartials.toLocaleString(), width + ': headline reports open partials');
     check(await page.evaluate(() => getComputedStyle(document.body).backgroundColor === 'rgba(0, 0, 0, 0)'), width + ': theme stays inside the panel');
     check(await page.evaluate(() => getComputedStyle(panel.shadowRoot.querySelector('.wrap')).getPropertyValue('--cyan').trim() === '#3fd8ff' && panel.shadowRoot.querySelector('.series-line').getAttribute('d').includes(' C')), width + ': shared Airgap theme and smooth chart curves');
     check(await page.evaluate(() => [...panel.shadowRoot.querySelectorAll('.eff svg .grid text')].every((text) => text.getBBox().x >= 0)), width + ': effort axis labels fit inside their charts');

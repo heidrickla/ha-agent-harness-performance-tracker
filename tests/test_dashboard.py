@@ -263,6 +263,8 @@ def test_historical_verification_review_counts_dispositions_separately():
     assert summary["self_reported_runs"] == 1
     assert summary["verified_runs"] == 2
     assert summary["partials"] == 4
+    assert summary["open_partials"] == 2
+    assert summary["closed_partials"] == 2
     assert summary["fails"] == 0
 
 

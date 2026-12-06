@@ -33,13 +33,16 @@ from .const import (
     OUTCOME_FAIL,
     OUTCOME_PARTIAL,
     OUTCOME_PASS,
+    VERIFICATION_LATER_COMPLETION,
+    VERIFICATION_OWNER_ACCEPTED,
 )
-from .metrics import DenialSample, Snapshot, verification_status
+from .metrics import DenialSample, Snapshot, verification_receipts, verification_status
 
 RANGE_ALL = "all"
 # The days each range reaches back from now; None keeps everything retained.
 RANGES: dict[str, int | None] = {RANGE_ALL: None, "30d": 30, "90d": 90}
 ROLLING_WEEKS = 4
+_PARTIAL_CLOSURES = {VERIFICATION_LATER_COMPLETION, VERIFICATION_OWNER_ACCEPTED}
 
 type Run = dict[str, Any]
 
@@ -79,6 +82,11 @@ def metrics(runs: list[Run]) -> dict[str, Any]:
     """
     outcomes = Counter(r.get(FIELD_OUTCOME) for r in runs)
     verification = Counter(verification_status(r) for r in runs)
+    closed_partials = sum(
+        bool(verification_receipts(run).keys() & _PARTIAL_CLOSURES)
+        for run in runs
+        if run.get(FIELD_OUTCOME) == OUTCOME_PARTIAL
+    )
     verified = (
         verification["evidence_verified"]
         + verification["human_confirmed"]
@@ -97,6 +105,8 @@ def metrics(runs: list[Run]) -> dict[str, Any]:
         "runs": len(runs),
         "passes": outcomes[OUTCOME_PASS],
         "partials": outcomes[OUTCOME_PARTIAL],
+        "open_partials": outcomes[OUTCOME_PARTIAL] - closed_partials,
+        "closed_partials": closed_partials,
         "fails": outcomes[OUTCOME_FAIL],
         "verified_runs": verified,
         "evidence_verified_runs": verification["evidence_verified"],

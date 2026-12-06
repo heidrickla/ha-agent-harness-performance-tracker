@@ -170,6 +170,8 @@ async def test_the_payload_holds_the_agent_figures_and_none_of_the_secrets(
         "runs": 2,
         "passes": 1,
         "partials": 1,
+        "open_partials": 1,
+        "closed_partials": 0,
         "fails": 0,
         "verified_runs": 2,
         "evidence_verified_runs": 1,

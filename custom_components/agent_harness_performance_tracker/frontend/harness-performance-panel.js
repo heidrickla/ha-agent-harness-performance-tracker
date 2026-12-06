@@ -662,11 +662,11 @@ class AgentHarnessPerformancePanel extends HTMLElement {
     };
     const outs = agents.map(outcome);
     const yMax = niceMax(Math.max(1, ...outs.flatMap((o) => o.rows.map((r) => r.runs))));
-    const outcomeCard = this._card("Outcomes each week", "run volume", ...outs.map((o) => h("div", {},
+    const outcomeCard = this._card("Run verdicts each week", "run volume", ...outs.map((o) => h("div", {},
       agents.length > 1 ? h("div", { class: "small muted", text: `${o.a.name} · ${int(sum(o.rows, (r) => r.runs))} runs` }) : null,
       outcomeChart(this, { title: `${o.a.name} outcomes each week`, name: o.a.name, weeks, rows: o.rows, yMax }))),
       legendOf([{ name: "Passed", color: "var(--s3)", count: int(sum(agents, (a) => a.summary.passes)) },
-        { name: "Partial", cls: "hatchsw", count: int(sum(agents, (a) => a.summary.partials)) },
+        { name: "Partial verdicts", cls: "hatchsw", count: int(sum(agents, (a) => a.summary.partials)) },
         { name: "Failed", color: "var(--crit)", count: int(sum(agents, (a) => a.summary.fails)) }]));
     outcomeCard.classList.add("wide");
 
@@ -790,7 +790,10 @@ class AgentHarnessPerformancePanel extends HTMLElement {
   }
   _tiles(agents) {
     const runs = sum(agents, (a) => a.summary.runs), passes = sum(agents, (a) => a.summary.passes);
-    const partials = sum(agents, (a) => a.summary.partials), fails = sum(agents, (a) => a.summary.fails);
+    const hasPartialClosures = agents.every((a) => num(a.summary.open_partials) !== null);
+    const partials = sum(agents, (a) => hasPartialClosures ? a.summary.open_partials : a.summary.partials);
+    const fails = sum(agents, (a) => a.summary.fails);
+    const closedPartials = sum(agents, (a) => a.summary.closed_partials);
     const ver = sum(agents, (a) => a.summary.verified_runs);
     const verification = verificationLines(agents.map((a) => a.summary));
     const open = sum(agents, (a) => a.harness_issues && a.harness_issues.open), res = sum(agents, (a) => a.harness_issues && a.harness_issues.resolved);
@@ -799,7 +802,10 @@ class AgentHarnessPerformancePanel extends HTMLElement {
     return h("section", { class: "tiles" },
       this._tile("Runs", int(runs), `${agents.length} agent${agents.length === 1 ? "" : "s"}`, "runs"),
       this._tile("Passed", pct(rate(passes, runs)), `${int(passes)} of ${int(runs)} runs`, "pass"),
-      this._tile("Partial · failed", `${int(partials)} · ${int(fails)}`, `${pct(rate(partials, runs))} · ${pct(rate(fails, runs))}`, "split"),
+      hasPartialClosures
+        ? this._tile("Open partials", int(partials), `${int(closedPartials)} closed · ${int(fails)} failed runs`, "split")
+        : this._tile("Partial verdicts · failed", `${int(partials)} · ${int(fails)}`,
+          `${pct(rate(partials, runs))} · ${pct(rate(fails, runs))}`, "split"),
       agents.some((a) => num(a.summary.verified_rate) !== null)
         ? this._tile("Verified", pct(rate(ver, runs)), `${int(ver)} of ${int(runs)} runs`, "verified",
           verification.length ? h("div", { class: "sub verification-breakdown" }, verification.map((line) => h("div", { text: line }))) : null)
