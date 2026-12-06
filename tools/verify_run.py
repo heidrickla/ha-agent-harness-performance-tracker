@@ -228,12 +228,12 @@ def workflow_evidence(
     run_ids: tuple[int, ...],
     ref: str,
     commit: str,
-    required: set[str],
+    required: dict[str, set[str]],
     historical_window: tuple[datetime, datetime] | None,
     protected: set[str] | None = None,
 ) -> str:
     protected = protected or set()
-    names = required | protected
+    names = required.keys() | protected
     qualified = {name for name in names if " / " in name and name.endswith(")")}
     targets = status_contexts(prefix, commit, qualified) if qualified else {}
     selected = run_ids or push_workflow_ids(prefix, ref, commit)
@@ -261,18 +261,47 @@ def workflow_evidence(
         collect(extra, missing)
     verified_runs: dict[int, None] = {}
     verified_jobs: dict[int, None] = {}
+    verified_steps: set[tuple[int, int]] = set()
     for name, matched in sorted(matches.items()):
         if len(matched) == 1:
             run_id, job = matched[0]
             if job.get("status") == "completed" and job.get("conclusion") == "success":
                 verified_runs[run_id] = None
                 verified_jobs[job["id"]] = None
+                for step_name in sorted(required.get(name, ())):
+                    number = completed_step(job, name, step_name)
+                    verified_steps.add((job["id"], number))
                 continue
         raise ValueError(f"required CI check did not pass: {name}")
     runs = ", ".join(map(str, sorted(verified_runs)))
     jobs = ", ".join(map(str, verified_jobs))
     label = "workflow run" if len(verified_runs) == 1 else "workflow runs"
-    return f"{label} {runs}, job IDs {jobs}"
+    details = f"{label} {runs}, job IDs {jobs}"
+    if verified_steps:
+        steps = ", ".join(f"{job}/{step}" for job, step in sorted(verified_steps))
+        details = f"{details}, steps {steps}"
+    return details
+
+
+def completed_step(job: dict, job_name: str, step_name: str) -> int:
+    steps = job.get("steps")
+    if isinstance(steps, list):
+        matches = [
+            step
+            for step in steps
+            if isinstance(step, dict) and step.get("name") == step_name
+        ]
+        if len(matches) == 1:
+            (step,) = matches
+            number = step.get("number")
+            if (
+                type(number) is int
+                and number > 0
+                and step.get("status") == "completed"
+                and step.get("conclusion") == "success"
+            ):
+                return number
+    raise ValueError(f"required CI step did not pass: {job_name} / {step_name}")
 
 
 def ci_verification(
@@ -282,6 +311,7 @@ def ci_verification(
     required: list[str],
     run_ids: tuple[int, ...] = (),
     historical_window: tuple[datetime, datetime] | None = None,
+    required_steps: tuple[tuple[str, str], ...] = (),
 ) -> dict[str, str]:
     """Verify every required check on the exact commit delivered on the ref."""
     if (
@@ -296,9 +326,16 @@ def ci_verification(
         raise ValueError(
             "CI evidence needs an owner/repo, a branch and a full commit SHA"
         )
-    if len(required) != len(set(required)) or not 1 <= len(required) <= 20:
+    checks: dict[str, set[str]] = {name: set() for name in required}
+    if len(required_steps) != len(set(required_steps)) or len(required_steps) > 20:
+        raise ValueError("give at most twenty distinct required CI steps")
+    for job, step in required_steps:
+        if not step.strip() or len(step) > 180:
+            raise ValueError("required step names must contain 1 to 180 characters")
+        checks.setdefault(job, set()).add(step)
+    if len(required) != len(set(required)) or not 1 <= len(checks) <= 20:
         raise ValueError("give one to twenty distinct required CI checks")
-    if any(not name.strip() or len(name) > 180 for name in required):
+    if any(not name.strip() or len(name) > 180 for name in checks):
         raise ValueError("required check names must contain 1 to 180 characters")
     if len(run_ids) > 10 or len(run_ids) != len(set(run_ids)):
         raise ValueError("give at most ten distinct workflow run IDs")
@@ -308,7 +345,7 @@ def ci_verification(
         if not run_ids:
             raise ValueError("historical CI evidence needs an explicit workflow run")
         details = workflow_evidence(
-            prefix, run_ids, ref, commit, set(required), historical_window
+            prefix, run_ids, ref, commit, checks, historical_window
         )
         return {
             "kind": "ci",
@@ -317,7 +354,7 @@ def ci_verification(
         }
 
     details = workflow_evidence(
-        prefix, run_ids, ref, commit, set(required), None, protected_checks(prefix, ref)
+        prefix, run_ids, ref, commit, checks, None, protected_checks(prefix, ref)
     )
     git_ref = f"refs/heads/{ref}"
     refs = forge_read(f"{prefix}/git/{git_ref}")
@@ -411,6 +448,14 @@ def main(argv: list[str]) -> int:
     parser.add_argument(
         "--require-check", action="append", default=[], help="required CI context"
     )
+    parser.add_argument(
+        "--require-step",
+        nargs=2,
+        action="append",
+        default=[],
+        metavar=("JOB", "STEP"),
+        help="required completed step within a required Forge job",
+    )
     parser.add_argument("--observed-after", help="earliest accepted HA observation")
     parser.add_argument(
         "--dry-run",
@@ -418,9 +463,13 @@ def main(argv: list[str]) -> int:
         help="check the source without writing the tracker",
     )
     args = parser.parse_args(argv)
-    if args.forge_repo and (not args.commit or not args.require_check):
-        parser.error("Forge evidence needs --commit and at least one --require-check")
-    if args.expect_state and (args.commit or args.require_check or args.workflow_run):
+    if args.forge_repo and (
+        not args.commit or not (args.require_check or args.require_step)
+    ):
+        parser.error("Forge evidence needs --commit and a required job or step")
+    if args.expect_state and (
+        args.commit or args.require_check or args.require_step or args.workflow_run
+    ):
         parser.error("CI options go with --forge-repo")
     if any(run_id < 1 for run_id in args.workflow_run):
         parser.error("--workflow-run needs a positive ID")
@@ -447,6 +496,7 @@ def main(argv: list[str]) -> int:
                 args.require_check,
                 tuple(args.workflow_run),
                 window,
+                required_steps=tuple((job, step) for job, step in args.require_step),
             )
             if args.forge_repo
             else state_verification(args.expect_state, args.observed_after)
