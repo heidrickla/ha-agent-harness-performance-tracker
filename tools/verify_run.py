@@ -296,7 +296,7 @@ def completed_step(job: dict, job_name: str, step_name: str) -> int:
             number = step.get("number")
             if (
                 type(number) is int
-                and number > 0
+                and number >= 0
                 and step.get("status") == "completed"
                 and step.get("conclusion") == "success"
             ):
