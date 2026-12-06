@@ -21,6 +21,37 @@ CI_ARGS = [
 ]
 
 
+PUSH = {
+    "id": 32,
+    "run_number": 8,
+    "path": "validate.yml@refs/heads/main",
+    "head_sha": COMMIT,
+    "head_branch": "main",
+    "event": "push",
+    "status": "completed",
+}
+
+
+def push_sources(path, *, conclusion="success"):
+    if "/actions/runs?" in path:
+        assert f"head_sha={COMMIT}&event=push" in path
+        return {"total_count": 1, "workflow_runs": [PUSH]}
+    if path.endswith("/actions/runs/32"):
+        return PUSH
+    assert path.endswith("/actions/runs/32/jobs")
+    return {
+        "total_count": 1,
+        "jobs": [
+            {
+                "id": 19,
+                "name": "Tests",
+                "status": "completed",
+                "conclusion": conclusion,
+            }
+        ],
+    }
+
+
 def test_ci_verification_uses_exact_required_check_and_admin_action(monkeypatch):
     calls = []
 
@@ -34,19 +65,12 @@ def test_ci_verification_uses_exact_required_check_and_admin_action(monkeypatch)
                     "verification": proof,
                 }
             }
-        if arguments["path"].endswith("/branch_protections"):
+        path = arguments["path"]
+        if path.endswith("/branch_protections"):
             return {"status": 200, "body": []}
-        if arguments["path"].endswith("/status"):
-            return {
-                "status": 200,
-                "body": {
-                    "sha": COMMIT,
-                    "statuses": [
-                        {"context": "Tests", "status": "success", "id": 19},
-                        {"context": "Optional", "status": "pending", "id": 20},
-                    ],
-                },
-            }
+        if "/actions/runs" in path:
+            return {"status": 200, "body": push_sources(path)}
+        assert path.endswith("/git/refs/heads/main")
         return {
             "status": 200,
             "body": [{"ref": "refs/heads/main", "object": {"sha": COMMIT}}],
@@ -54,46 +78,102 @@ def test_ci_verification_uses_exact_required_check_and_admin_action(monkeypatch)
 
     monkeypatch.setattr(verifier, "broker_call", broker)
     assert verifier.main(CI_ARGS) == 0
-    assert [x[0] for x in calls] == ["forge.api.get"] * 3 + ["proxy.http"]
+    assert [x[0] for x in calls] == ["forge.api.get"] * 5 + ["proxy.http"]
     assert calls[-1][2] == {
         "config_entry_id": "entry",
         "run_key": "run-1",
         "outcome": "pass",
         "kind": "ci",
         "target": "owner/project",
-        "reference": f"Forge main @ {COMMIT}, status IDs 19",
+        "reference": f"Forge main @ {COMMIT}, workflow run 32, job IDs 19",
     }
 
 
-def test_ci_summary_success_cannot_override_skipped_required_job(monkeypatch, capsys):
-    def broker(operation, arguments, payload=None):
-        if arguments["path"].endswith("/branch_protections"):
-            return {"status": 200, "body": []}
-        assert operation == "forge.api.get" and arguments["path"].endswith("/status")
-        assert payload is None
-        return {
-            "status": 200,
-            "body": {
-                "sha": COMMIT,
-                "state": "success",
-                "statuses": [{"context": "Tests", "status": "skipped", "id": 19}],
-            },
-        }
-
-    monkeypatch.setattr(verifier, "broker_call", broker)
-    assert verifier.main(CI_ARGS) == 1
-    assert "required CI check did not pass" in capsys.readouterr().err
-
-
-def test_ci_ref_must_hold_the_checked_commit(monkeypatch, capsys):
+@pytest.mark.parametrize(
+    ("job", "workflow", "job_index", "code"),
+    [
+        ("Tests", "Validate", 1, 1),
+        ("Lint", "Validate", 0, 0),
+        ("Lint", "Other", 0, 1),
+        ("Lint", "Validate", 99, 1),
+    ],
+)
+def test_ci_summary_success_cannot_override_skipped_required_job(
+    monkeypatch, capsys, job, workflow, job_index, code
+):
     def forge(path):
         if path.endswith("/branch_protections"):
             return []
         if path.endswith("/status"):
             return {
                 "sha": COMMIT,
-                "statuses": [{"context": "Tests", "status": "success", "id": 19}],
+                "state": "success",
+                "statuses": [
+                    {
+                        "id": 9,
+                        "context": "Validate / Tests (push)",
+                        "status": "success",
+                        "target_url": "/owner/project/actions/runs/8/jobs/1",
+                    },
+                    {
+                        "id": 10,
+                        "context": f"{workflow} / Lint (push)",
+                        "status": "success",
+                        "target_url": f"/owner/project/actions/runs/8/jobs/{job_index}",
+                    },
+                ],
             }
+        if "/git/refs/" in path:
+            return [{"ref": "refs/heads/main", "object": {"sha": COMMIT}}]
+        if path.endswith("/actions/workflows/validate.yml"):
+            return {"id": "validate.yml", "name": "Validate"}
+        body = push_sources(path, conclusion="skipped")
+        if path.endswith("/jobs"):
+            body["jobs"].insert(
+                0,
+                {
+                    "id": 20,
+                    "name": "Lint",
+                    "status": "completed",
+                    "conclusion": "success",
+                },
+            )
+            body["total_count"] = 2
+        return body
+
+    monkeypatch.setattr(verifier, "forge_read", forge)
+    required = f"{workflow} / {job} (push)"
+    argv = [*CI_ARGS[:-1], required, "--dry-run"]
+    assert verifier.main(argv) == code
+    result = capsys.readouterr()
+    if code:
+        assert f"required CI check did not pass: {required}" in result.err
+    else:
+        assert "workflow run 32, job IDs 20" in result.out
+
+
+def test_pending_same_commit_push_does_not_reuse_earlier_job(monkeypatch, capsys):
+    latest = {**PUSH, "id": 33, "run_number": 9, "status": "in_progress"}
+
+    def forge(path):
+        if path.endswith("/branch_protections"):
+            return []
+        if "/actions/runs?" in path:
+            return {"total_count": 2, "workflow_runs": [PUSH, latest]}
+        pytest.fail(f"an older workflow should not be checked: {path}")
+
+    monkeypatch.setattr(verifier, "forge_read", forge)
+    assert verifier.main([*CI_ARGS, "--dry-run"]) == 1
+    assert "required CI check did not pass: Tests" in capsys.readouterr().err
+
+
+def test_ci_ref_must_hold_the_checked_commit(monkeypatch, capsys):
+    def forge(path):
+        if path.endswith("/branch_protections"):
+            return []
+        if "/actions/runs" in path:
+            return push_sources(path)
+        assert path.endswith("/git/refs/heads/main")
         return [{"ref": "refs/heads/main", "object": {"sha": "b" * 40}}]
 
     monkeypatch.setattr(verifier, "forge_read", forge)
@@ -111,11 +191,7 @@ def test_explicit_check_cannot_omit_protected_check(monkeypatch, capsys):
                     "status_check_contexts": ["Integration"],
                 }
             ]
-        assert path.endswith("/status")
-        return {
-            "sha": COMMIT,
-            "statuses": [{"context": "Tests", "status": "success", "id": 19}],
-        }
+        return push_sources(path)
 
     monkeypatch.setattr(verifier, "forge_read", forge)
     assert verifier.main([*CI_ARGS, "--dry-run"]) == 1

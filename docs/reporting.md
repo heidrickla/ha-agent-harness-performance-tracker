@@ -77,13 +77,13 @@ The run webhook records outcomes. Evidence can be attached through the administr
 The optional verifier uses the existing `vault-read` and `vault-agent` SSH aliases. It looks up evidence through the read alias and submits through the administrator service using the agent alias. The ordinary reporting webhook remains available independently.
 
 ```bash
-python tools/verify_run.py --config-entry ENTRY --run-key RUN --forge-repo owner/project --ref main --commit FULL_SHA --require-check 'Tests / integration'
+python tools/verify_run.py --config-entry ENTRY --run-key RUN --forge-repo owner/project --ref main --commit FULL_SHA --require-check 'integration'
 python tools/verify_run.py --config-entry ENTRY --run-key RUN --expect-state sensor.deployed_version=1.2.3 --observed-after 2026-12-05T12:00:00Z
 ```
 
-Use `--outcome partial` for evidence scoped to an open partial. Pass the expected commit and check names from the job that delivered the work. The verifier requires each named CI job and any applicable Forge branch protection checks to pass on the full commit. It confirms that the delivery branch points to that commit. A successful aggregate status can still include skipped jobs. For a deployment, use its start time as `--observed-after`. The live state must match and its report must be at least that recent. `--dry-run` checks the source and prints the proposed receipt. A successful submission prints the exact receipt, entry and run key for later inspection or clearing.
+Use `--outcome partial` for evidence scoped to an open partial. Pass the expected commit and check names from the job that delivered the work. The verifier finds push workflows for the exact commit and branch. It reads each required job's own conclusion and verifies applicable branch protection checks against their workflow jobs. It confirms that the delivery branch points to that commit. An intentionally skipped job can be left out when it is outside the delivery's required checks. For a rollback, a deployment readback can verify the restored version or state. For a deployment, use its start time as `--observed-after`. The live state must match and its report must be at least that recent. `--dry-run` checks the source and prints the proposed receipt. A successful submission prints the exact receipt, entry and run key for later inspection or clearing.
 
-For checks that only run on dispatch, add `--workflow-run ID` and pass the job names shown on that run as `--require-check` values. The verifier reads each job result directly and checks that the workflow ran on the delivered commit and branch.
+For checks that only run on dispatch, add `--workflow-run ID` and pass the exact job names shown on that run as `--require-check` values. You can also give a full Forge context such as `Validate / Lint and structure (push)` when Forge links it to the workflow job.
 
 For a historical receipt, give `--historical-window START END` from the original run and name each source workflow with `--workflow-run`. The verifier checks the original push or dispatch event, its recorded branch and commit, both timestamps, and every named job. It then works after the branch advances. Use the required jobs from the original delivery. Repeat `--workflow-run` when the tests and builds ran in separate workflows.
 
