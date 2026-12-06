@@ -120,6 +120,48 @@ def test_explicit_check_cannot_omit_protected_check(monkeypatch, capsys):
     assert "required CI check did not pass: Integration" in capsys.readouterr().err
 
 
+def test_explicit_workflow_run_checks_actual_jobs(monkeypatch, capsys):
+    def forge(path):
+        if path.endswith("/branch_protections"):
+            return []
+        if path.endswith("/actions/runs/32"):
+            return {
+                "id": 32,
+                "head_sha": COMMIT,
+                "head_branch": "main",
+                "status": "completed",
+                "conclusion": "failure",
+            }
+        if path.endswith("/actions/runs/32/jobs"):
+            return {
+                "jobs": [
+                    {
+                        "id": 19,
+                        "name": "Tests",
+                        "status": "completed",
+                        "conclusion": "success",
+                    },
+                    {
+                        "id": 20,
+                        "name": "Optional",
+                        "status": "completed",
+                        "conclusion": "failure",
+                    },
+                ]
+            }
+        assert path.endswith("/git/refs/heads/main")
+        return [{"ref": "refs/heads/main", "object": {"sha": COMMIT}}]
+
+    monkeypatch.setattr(verifier, "forge_read", forge)
+    assert verifier.main([*CI_ARGS, "--workflow-run", "32", "--dry-run"]) == 0
+    assert "workflow run 32, job IDs 19" in capsys.readouterr().out
+    assert (
+        verifier.main([*CI_ARGS, "--workflow-run", "32", "--ref", "wrong", "--dry-run"])
+        == 1
+    )
+    assert "delivery branch and commit" in capsys.readouterr().err
+
+
 def test_readback_compares_live_value_but_does_not_store_it(monkeypatch, capsys):
     argv = [
         "--config-entry",
