@@ -11,13 +11,23 @@ reports, bounded by the same retention as the runs.
 
 from __future__ import annotations
 
+from asyncio import Lock
 from typing import Any
 
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
 from . import amend
-from .const import DOMAIN, MAX_RUN_KEYS
+from .const import (
+    DOMAIN,
+    FIELD_KIND,
+    FIELD_OUTCOME,
+    FIELD_VERIFICATION,
+    FIELD_VERIFIED_AT,
+    MAX_RUN_KEYS,
+)
 from .harness_issues import apply_report, report_meta, trim
 
 STORAGE_VERSION = 1
@@ -38,6 +48,7 @@ class RunStore:
         self._harness_report: dict[str, Any] | None = None
         self._retention = retention
         self._loaded = False
+        self._write_lock = Lock()
 
     async def async_load(self) -> None:
         data = await self._store.async_load()
@@ -92,6 +103,7 @@ class RunStore:
         run_key: str | None = None,
         selection: dict[str, Any] | None = None,
     ) -> None:
+        run.pop(FIELD_VERIFICATION, None)
         self._runs.append(run)
         if run_key:
             self._run_keys.append(run_key)
@@ -156,10 +168,82 @@ class RunStore:
         """Correct the outcome of the one run named, keeping the one it replaced.
         Answers the run's name and the change; raises amend.AmendRefused, having
         written nothing, when the task or run is unknown or nothing would change."""
-        run = amend.pick(self._runs, task_id, name)
-        change = amend.apply(run, outcome, reason, now)
-        await self._async_save()
-        return name or amend.run_name(run), change
+        async with self._write_lock:
+            run = amend.pick(self._runs, task_id, name)
+            change = amend.apply(run, outcome, reason, now)
+            run.pop(FIELD_VERIFICATION, None)
+            await self._async_write(self._runs)
+            return name or amend.run_name(run), change
+
+    def _verification_run(self, run_key: str) -> dict[str, Any]:
+        matches = [run for run in self._runs if amend.run_name(run) == run_key]
+        if len(matches) != 1:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="verification_run_not_found",
+                translation_placeholders={"run_key": run_key},
+            )
+        return matches[0]
+
+    async def async_verify_run(
+        self, run_key: str, details: dict[str, str]
+    ) -> dict[str, str]:
+        """Attach evidence to the current outcome of the exact retained run."""
+        async with self._write_lock:
+            run = self._verification_run(run_key)
+            if run.get(FIELD_OUTCOME) != details[FIELD_OUTCOME]:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="verification_outcome_mismatch",
+                    translation_placeholders={
+                        "run_key": run_key,
+                        "outcome": details[FIELD_OUTCOME],
+                    },
+                )
+            evidence: dict[str, dict[str, str]] = run.get(FIELD_VERIFICATION, {})
+            kind = details[FIELD_KIND]
+            current = evidence.get(kind)
+            if current is not None and current == {
+                **details,
+                FIELD_VERIFIED_AT: current.get(FIELD_VERIFIED_AT),
+            }:
+                return dict(current)
+
+            verification = {**details, FIELD_VERIFIED_AT: dt_util.utcnow().isoformat()}
+            await self._async_write_verification(run, {**evidence, kind: verification})
+            return dict(verification)
+
+    async def async_clear_run_verification(
+        self, run_key: str, previous: dict[str, str]
+    ) -> None:
+        """Clear the exact evidence returned by the verify action."""
+        async with self._write_lock:
+            run = self._verification_run(run_key)
+            evidence: dict[str, dict[str, str]] = run.get(FIELD_VERIFICATION, {})
+            kind = previous[FIELD_KIND]
+            if evidence.get(kind) != previous:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="verification_changed",
+                    translation_placeholders={"run_key": run_key},
+                )
+            remaining = {key: proof for key, proof in evidence.items() if key != kind}
+            await self._async_write_verification(run, remaining)
+
+    async def _async_write_verification(
+        self, run: dict[str, Any], evidence: dict[str, dict[str, str]]
+    ) -> None:
+        # Save a candidate under the write lock before publishing it to readers.
+        updated = dict(run)
+        if evidence:
+            updated[FIELD_VERIFICATION] = evidence
+        else:
+            updated.pop(FIELD_VERIFICATION, None)
+        await self._async_write([updated if row is run else row for row in self._runs])
+        if evidence:
+            run[FIELD_VERIFICATION] = evidence
+        else:
+            del run[FIELD_VERIFICATION]
 
     async def async_apply_harness_report(
         self, report: dict[str, Any], now: str
@@ -177,9 +261,13 @@ class RunStore:
         await self._async_save()
 
     async def _async_save(self) -> None:
+        async with self._write_lock:
+            await self._async_write(self._runs)
+
+    async def _async_write(self, runs: list[dict[str, Any]]) -> None:
         await self._store.async_save(
             {
-                "runs": self._runs,
+                "runs": runs,
                 "pinned": self._pinned,
                 "selection": self._selection,
                 "run_keys": self._run_keys,

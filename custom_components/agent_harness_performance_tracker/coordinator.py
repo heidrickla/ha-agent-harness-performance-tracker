@@ -224,6 +224,19 @@ class TrackerCoordinator(DataUpdateCoordinator[Snapshot]):
         self._sync_issue(snap, newly=False)
         return snap
 
+    async def async_verify_run(
+        self, run_key: str, details: dict[str, str]
+    ) -> dict[str, str]:
+        verification = await self._store.async_verify_run(run_key, details)
+        self.async_set_updated_data(self._compute())
+        return verification
+
+    async def async_clear_run_verification(
+        self, run_key: str, previous: dict[str, str]
+    ) -> None:
+        await self._store.async_clear_run_verification(run_key, previous)
+        self.async_set_updated_data(self._compute())
+
     def _sync_window_issue(self, snap: Snapshot, newly: bool) -> None:
         issue_id = f"{ISSUE_WINDOW_REGRESSED}_{self.entry_id}"
         w = snap.window

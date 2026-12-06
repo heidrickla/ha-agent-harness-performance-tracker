@@ -33,6 +33,7 @@ from .const import (
     FIELD_ID_SCHEME,
     FIELD_INPUT_TOKENS,
     FIELD_INTERVENTIONS,
+    FIELD_KIND,
     FIELD_MANIFEST,
     FIELD_MEMORY,
     FIELD_MODEL,
@@ -46,7 +47,10 @@ from .const import (
     FIELD_TASK_ID,
     FIELD_TOOL_CALLS,
     FIELD_TURNS,
+    FIELD_VERIFICATION_REFERENCE,
+    FIELD_VERIFICATION_TARGET,
     FIELD_VERIFIED,
+    FIELD_VERIFIED_AT,
     FIELD_WINDOW,
     FINDING_KINDS,
     ID_SCHEME,
@@ -60,9 +64,12 @@ from .const import (
     MAX_REPORT_FINDINGS,
     MAX_REPORT_IDS,
     MAX_TEXT,
+    MAX_VERIFICATION_REFERENCE,
+    MAX_VERIFICATION_TARGET,
     OUTCOMES,
     SELECTION_AUTOMATIC,
     SELECTION_MANUAL,
+    VERIFICATION_KINDS,
 )
 
 TEXT = vol.All(cv.string, vol.Length(min=1, max=MAX_TEXT))
@@ -234,6 +241,30 @@ AMEND_FIELDS: dict[Any, Any] = {
 }
 
 AMEND_SCHEMA = vol.Schema(AMEND_FIELDS)
+
+
+def _evidence_text(limit: int) -> vol.All:
+    return vol.All(
+        str,
+        vol.Length(min=1, max=limit),
+        vol.Match(
+            r"\A(?=[^\x00-\x1f\x7f]+\Z)\s*\S",
+            msg="expected nonblank text without control characters",
+        ),
+    )
+
+
+VERIFICATION_FIELDS: dict[Any, Any] = {
+    vol.Required(FIELD_KIND): vol.In(VERIFICATION_KINDS),
+    vol.Required(FIELD_VERIFICATION_TARGET): _evidence_text(MAX_VERIFICATION_TARGET),
+    vol.Required(FIELD_VERIFICATION_REFERENCE): _evidence_text(
+        MAX_VERIFICATION_REFERENCE
+    ),
+    vol.Required(FIELD_OUTCOME): vol.In(OUTCOMES),
+}
+VERIFICATION_SCHEMA = vol.Schema(
+    {**VERIFICATION_FIELDS, vol.Required(FIELD_VERIFIED_AT): vol.All(str, TEXT)}
+)
 
 
 def validate_run(payload: dict[str, Any]) -> dict[str, Any]:

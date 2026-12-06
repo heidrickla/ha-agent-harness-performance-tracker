@@ -41,6 +41,8 @@
     "set_baseline": { "service": "mdi:pin-outline" },
     "remove_runs": { "service": "mdi:playlist-remove" },
     "retag_runs": { "service": "mdi:tag-edit-outline" },
-    "amend_run": { "service": "mdi:file-document-edit-outline" }
+    "amend_run": { "service": "mdi:file-document-edit-outline" },
+    "verify_run": { "service": "mdi:check-decagram-outline" },
+    "clear_run_verification": { "service": "mdi:close-circle-outline" }
   }
 }

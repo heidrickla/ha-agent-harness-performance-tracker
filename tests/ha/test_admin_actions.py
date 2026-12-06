@@ -1,4 +1,4 @@
-"""Who may call which action: recording is open to every user, the four actions
+"""Who may call which action: recording is open to every user, while actions
 that change stored history are for administrators, and an automation passes."""
 
 from __future__ import annotations

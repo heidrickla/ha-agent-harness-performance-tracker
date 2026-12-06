@@ -188,6 +188,9 @@ def test_verified_zero_is_reported_when_everything_optional_is_missing():
         "summary"
     ]
     assert (s["verified_runs"], s["verified_rate"]) == (0, 0.0)
+    assert s["evidence_verified_runs"] == 0
+    assert s["human_confirmed_runs"] == 0
+    assert s["self_reported_runs"] == 2
     assert s["coverage"] == {
         "duration": 0,
         "tool_calls": 0,
@@ -203,6 +206,35 @@ def test_verified_zero_is_reported_when_everything_optional_is_missing():
         ]
     )["summary"]
     assert (verified["verified_runs"], verified["verified_rate"]) == (1, 50.0)
+
+
+def test_verification_counts_are_exclusive_and_agree_across_groupings():
+    timestamp = "2026-11-02T10:00:00+00:00"
+    receipt = {
+        "kind": "ci",
+        "target": "test task",
+        "reference": "build 4",
+        "outcome": "pass",
+        "verified_at": timestamp,
+    }
+    verification = {
+        "ci": receipt,
+        "readback": {**receipt, "kind": "readback", "reference": "readback 4"},
+    }
+    runs = [
+        run(timestamp, verification=verification),
+        run(timestamp, verified=True, verification=verification),
+        run(timestamp, verified=True),
+        run(timestamp, outcome="fail", verification=verification),
+        run(timestamp, verified=False),
+    ]
+    p = payload(runs)
+    for figures in (p["summary"], p["weekly"][0], p["versions"][0]):
+        assert figures["evidence_verified_runs"] == 1
+        assert figures["human_confirmed_runs"] == 2
+        assert figures["self_reported_runs"] == 2
+        assert figures["verified_runs"] == 3
+        assert figures["verified_rate"] == 60.0
 
 
 def test_denials_per_100_calls_sums_only_the_runs_that_have_both():

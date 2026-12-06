@@ -23,6 +23,7 @@ button:disabled{opacity:.55;cursor:default}
 .tile{padding:16px 18px;display:flex;flex-direction:row;gap:12px;align-items:center;min-width:0}
 .tile .v{font-size:1.6rem;font-weight:700;letter-spacing:-.04em;line-height:1.15;font-variant-numeric:tabular-nums}
 .tile .sub{color:var(--muted);font-size:.78rem;overflow-wrap:anywhere}
+.tile .verification-breakdown{margin-top:5px}
 .tile .txt{min-width:0;flex:1}.tile .ico{display:none}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}.grid>*{grid-column:auto}
 .card{padding:20px 22px;min-width:0}.card.wide{grid-column:1/-1}
@@ -62,7 +63,7 @@ button:disabled{opacity:.55;cursor:default}
 .empty{display:grid;place-items:center;text-align:center;padding:24px 12px;color:var(--muted);gap:8px;font-size:.84rem}
 .empty.big{padding:36px 12px}
 .tip{position:fixed;z-index:10;pointer-events:none;background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:.8rem;
-box-shadow:0 6px 18px rgba(0,0,0,.35);max-width:22rem;white-space:pre-line}.tip b{display:block}.tip span{display:flex;gap:6px;align-items:center}
+box-shadow:0 6px 18px rgba(0,0,0,.35);max-width:min(22rem,calc(100vw - 36px));white-space:pre-line}.tip b{display:block}.tip span{display:flex;gap:6px;align-items:center}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .err{border-color:var(--crit)}
 [data-theme=default] :is(.eyebrow,.eff .k){font-family:var(--sans);letter-spacing:0;text-transform:none}
@@ -84,6 +85,11 @@ const RANGES = [["all", "All history"], ["90d", "90 days"], ["30d", "30 days"]];
 const AGENT_COLORS = ["--s1", "--s2", "--s5", "--s6", "--s4", "--lime"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const LOW_RUNS = 10;
+const VERIFICATION_COUNTS = [
+  ["evidence_verified_runs", "Evidence verified"],
+  ["human_confirmed_runs", "Human confirmed"],
+  ["self_reported_runs", "Self-reported"],
+];
 const SVGNS = "http://www.w3.org/2000/svg";
 
 // DOM helpers: strings become text nodes, so untrusted labels stay text.
@@ -109,6 +115,10 @@ const s = (tag, attrs, ...kids) => put(setAttrs(document.createElementNS(SVGNS, 
 
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const int = (v) => (num(v) === null ? "–" : Math.round(v).toLocaleString());
+function verificationLines(rows) {
+  if (!rows.every((row) => VERIFICATION_COUNTS.every(([key]) => num(row[key]) !== null))) return [];
+  return VERIFICATION_COUNTS.map(([key, label]) => `${int(sum(rows, (row) => row[key]))} ${label}`);
+}
 const pct = (v, d = 1) => (num(v) === null ? "–" : `${v.toFixed(d)}%`);
 const pp = (v) => (num(v) === null ? "–" : `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(1)} pp`);
 const dec = (v) => (num(v) === null ? "–" : v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(v >= 10 ? 1 : 2));
@@ -668,8 +678,15 @@ class AgentHarnessPerformancePanel extends HTMLElement {
     ver.setAttribute("data-harness-trend", "");
 
     const verified = series((r) => num(r.verified_rate));
-    const verifiedCard = this._card("Verified share", "runs with verification",
-      lineChart(this, { title: "Verified share of runs each week", weeks, series: verified, yMax: 100, yFmt: (v) => `${Math.round(v)}%`, tipText: (se, i) => { const r = at[verified.indexOf(se)].get(weeks[i]); return r && num(r.runs) ? `${pct(r.verified_rate)} (${int(r.verified_runs)} of ${int(r.runs)})` : "no runs"; } }),
+    const verifiedTip = (se, i) => {
+      const r = at[verified.indexOf(se)].get(weeks[i]);
+      if (!r || !num(r.runs)) return "no runs";
+      if (num(r.verified_rate) === null) return "no verification data";
+      const share = `${pct(r.verified_rate)} (${int(r.verified_runs)} of ${int(r.runs)} runs)`;
+      return [share, ...verificationLines([r])].join("\n");
+    };
+    const verifiedCard = this._card("Verified share", "evidence or human confirmation",
+      lineChart(this, { title: "Verified share of runs each week", weeks, series: verified, yMax: 100, yFmt: (v) => `${Math.round(v)}%`, tipText: verifiedTip }),
       runsLegend(verified));
 
     const den = series((r) => num(r.denials_per_100_calls));
@@ -760,13 +777,14 @@ class AgentHarnessPerformancePanel extends HTMLElement {
       `${a.name} ${c.oldest_version} → ${c.newest_version}: ${pp(c.change_pp)} (${int(c.oldest_runs)} → ${int(c.newest_runs)} runs)`);
   }
 
-  _tile(k, v, sub, ico) {
-    return h("div", { class: "tile card stat" }, h("div", { class: "ico" }, glyph(ico)), h("div", { class: "txt" }, h("h2", { class: "card-title" }, h("i", { "aria-hidden": "true" }), k), h("div", { class: "v", text: v }), h("div", { class: "sub", text: sub, title: sub })));
+  _tile(k, v, sub, ico, detail) {
+    return h("div", { class: "tile card stat" }, h("div", { class: "ico" }, glyph(ico)), h("div", { class: "txt" }, h("h2", { class: "card-title" }, h("i", { "aria-hidden": "true" }), k), h("div", { class: "v", text: v }), h("div", { class: "sub", text: sub, title: sub }), detail));
   }
   _tiles(agents) {
     const runs = sum(agents, (a) => a.summary.runs), passes = sum(agents, (a) => a.summary.passes);
     const partials = sum(agents, (a) => a.summary.partials), fails = sum(agents, (a) => a.summary.fails);
     const ver = sum(agents, (a) => a.summary.verified_runs);
+    const verification = verificationLines(agents.map((a) => a.summary));
     const open = sum(agents, (a) => a.harness_issues && a.harness_issues.open), res = sum(agents, (a) => a.harness_issues && a.harness_issues.resolved);
     const reported = agents.filter((a) => num(a.harness_issues && a.harness_issues.open) !== null).length;
     const lasts = agents.map((a) => Date.parse(a.last_seen)).filter(Boolean);
@@ -775,7 +793,8 @@ class AgentHarnessPerformancePanel extends HTMLElement {
       this._tile("Passed", pct(rate(passes, runs)), `${int(passes)} of ${int(runs)} runs`, "pass"),
       this._tile("Partial · failed", `${int(partials)} · ${int(fails)}`, `${pct(rate(partials, runs))} · ${pct(rate(fails, runs))}`, "split"),
       agents.some((a) => num(a.summary.verified_rate) !== null)
-        ? this._tile("Verified", pct(rate(ver, runs)), `${int(ver)} of ${int(runs)} runs`, "verified")
+        ? this._tile("Verified", pct(rate(ver, runs)), `${int(ver)} of ${int(runs)} runs`, "verified",
+          verification.length ? h("div", { class: "sub verification-breakdown" }, verification.map((line) => h("div", { text: line }))) : null)
         : this._tile("Verified", "Not recorded", "no verification data", "verified"),
       reported
         ? this._tile("Harness issues", `${int(open)} open`, `${int(res)} resolved; ${reported} of ${agents.length} agents reported`, "issue")

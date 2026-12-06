@@ -59,7 +59,22 @@ def main() -> None:
                         else f"v{week // 2}",
                         "outcome": outcome,
                         "task_id": f"repeat-{index}",
-                        "verified": index % 2 == 0,
+                        "verified": index % 3 == 0,
+                        **(
+                            {
+                                "verification": {
+                                    "readback": {
+                                        "kind": "readback",
+                                        "target": "Fixture target",
+                                        "reference": "Fixture receipt",
+                                        "outcome": outcome,
+                                        "verified_at": now.isoformat(),
+                                    }
+                                }
+                            }
+                            if index % 3 == 1
+                            else {}
+                        ),
                         "model": "Fixture model",
                         "tool_calls": 10 + index,
                         **(

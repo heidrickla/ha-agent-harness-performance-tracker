@@ -41,7 +41,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 from statistics import median
-from typing import Any
+from typing import Any, Literal
 
 from .const import (
     DEFAULT_WINDOW,
@@ -62,9 +62,11 @@ from .const import (
     FIELD_TASK_ID,
     FIELD_TOOL_CALLS,
     FIELD_TURNS,
+    FIELD_VERIFICATION,
     FIELD_VERIFIED,
     OUTCOME_PARTIAL,
     OUTCOME_PASS,
+    VERIFICATION_KINDS,
 )
 
 _HOOK_RUN_KEY = r"[0-9a-f]{24}"
@@ -73,6 +75,32 @@ _COMPLETION_REASON = re.compile(
 )
 _LEVEL_REPR = re.compile(r"\{'level': '([\w.-]{1,40})'\}")
 _HOOKS_WITHOUT_DENIALS = {"antigravity", "cline", "cursor"}
+
+
+def verification_receipts(run: dict[str, Any]) -> dict[str, Any]:
+    """Return evidence that covers this outcome."""
+    evidence = run.get(FIELD_VERIFICATION)
+    if not isinstance(evidence, dict):
+        return {}
+    return {
+        kind: receipt
+        for kind, receipt in evidence.items()
+        if kind in VERIFICATION_KINDS
+        and isinstance(receipt, dict)
+        and receipt.get("kind") == kind
+        and receipt.get("outcome") == run.get(FIELD_OUTCOME)
+    }
+
+
+def verification_status(
+    run: dict[str, Any],
+) -> Literal["human_confirmed", "evidence_verified", "self_reported"]:
+    """Classify one outcome using independent evidence or legacy confirmation."""
+    if run.get(FIELD_VERIFIED):
+        return "human_confirmed"
+    if verification_receipts(run):
+        return "evidence_verified"
+    return "self_reported"
 
 
 def _imputed_denial_zero(run: dict[str, Any]) -> bool:
@@ -188,7 +216,7 @@ class HarnessStats:
 def _add(s: HarnessStats, run: dict[str, Any]) -> None:
     s.runs += 1
     s.passes += run.get(FIELD_OUTCOME) == OUTCOME_PASS
-    s.verified += bool(run.get(FIELD_VERIFIED))
+    s.verified += verification_status(run) != "self_reported"
     if run.get(FIELD_TURNS) is not None:
         s.turns.append(int(run[FIELD_TURNS]))
     if run.get(FIELD_DURATION) is not None:

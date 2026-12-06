@@ -16,11 +16,22 @@ from typing import Any
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 
-from .const import ATTR_REASON, CONF_WEBHOOK_ID, FIELD_NOTES
+from .const import (
+    ATTR_REASON,
+    CONF_WEBHOOK_ID,
+    FIELD_NOTES,
+    FIELD_VERIFICATION_REFERENCE,
+    FIELD_VERIFICATION_TARGET,
+)
 from .coordinator import TrackerConfigEntry
 
-# An amendment's reason is free text, as notes are.
-TO_REDACT = {ATTR_REASON, CONF_WEBHOOK_ID, FIELD_NOTES}
+TO_REDACT = {
+    ATTR_REASON,
+    CONF_WEBHOOK_ID,
+    FIELD_NOTES,
+    FIELD_VERIFICATION_REFERENCE,
+    FIELD_VERIFICATION_TARGET,
+}
 TO_REDACT_HARNESS = {"text", "resolution"}
 LAST_RUNS = 25
 

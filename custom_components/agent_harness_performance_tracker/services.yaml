@@ -223,3 +223,55 @@ amend_run:
       example: "Verdict given while background agents were still running."
       selector:
         text:
+
+verify_run:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: agent_harness_performance_tracker
+    run_key:
+      required: true
+      selector:
+        text:
+    outcome:
+      required: true
+      selector:
+        select:
+          options:
+            - pass
+            - partial
+            - fail
+    kind:
+      required: true
+      selector:
+        select:
+          translation_key: verification_kind
+          options:
+            - ci
+            - readback
+    target:
+      required: true
+      selector:
+        text:
+    reference:
+      required: true
+      selector:
+        text:
+
+clear_run_verification:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: agent_harness_performance_tracker
+    run_key:
+      required: true
+      selector:
+        text:
+    verification:
+      required: true
+      selector:
+        object:
