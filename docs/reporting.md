@@ -85,6 +85,8 @@ Use `--outcome partial` for evidence scoped to an open partial. Pass the expecte
 
 For checks that only run on dispatch, add `--workflow-run ID` and pass the job names shown on that run as `--require-check` values. The verifier reads each job result directly and checks that the workflow ran on the delivered commit and branch.
 
+For a historical receipt, give `--historical-window START END` from the original run and name each source workflow with `--workflow-run`. The verifier checks the original push or dispatch event, its recorded branch and commit, both timestamps, and every named job. It then works after the branch advances. Use the required jobs from the original delivery. Repeat `--workflow-run` when the tests and builds ran in separate workflows.
+
 ### The harness report
 
 A second kind of body on the same webhook, for the harness checker's findings. A body with `"kind": "harness_report"` is a report; a body with no kind is a run.
