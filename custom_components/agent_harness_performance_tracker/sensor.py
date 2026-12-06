@@ -27,6 +27,7 @@ from .const import (
     FIELD_HARNESS,
     FIELD_OUTCOME,
     FIELD_RECORDED_AT,
+    FIELD_RUN_KEY,
     FIELD_TASK_CLASS,
     FIELD_TASK_ID,
     FIELD_TURNS,
@@ -38,7 +39,7 @@ from .const import (
 from .coordinator import TrackerConfigEntry, TrackerCoordinator
 from .entity import TrackerEntity
 from .harness_issues import HarnessView
-from .metrics import Snapshot
+from .metrics import Snapshot, verification_receipts, verification_status
 
 # Push-driven: a recorded run updates every entity through the coordinator.
 PARALLEL_UPDATES = 0
@@ -114,16 +115,22 @@ def _last_run_attrs(snap: Snapshot) -> dict[str, Any]:
     run = snap.last_run
     if not run:
         return {}
-    return {
+    status = verification_status(run)
+    attrs = {
         "task_id": run.get(FIELD_TASK_ID),
         "task_class": run.get(FIELD_TASK_CLASS),
+        "verification_run": run.get(FIELD_RUN_KEY) or run.get(FIELD_RECORDED_AT),
         FIELD_HARNESS: run.get(FIELD_HARNESS),
         "verified": bool(run.get(FIELD_VERIFIED)),
+        "verification_status": status,
         "turns": run.get(FIELD_TURNS),
         "duration_s": run.get(FIELD_DURATION),
         "recorded_at": run.get(FIELD_RECORDED_AT),
         "amended": bool(run.get(FIELD_AMENDMENTS)),
     }
+    if evidence := verification_receipts(run):
+        attrs["verification"] = evidence
+    return attrs
 
 
 DESCRIPTIONS: tuple[TrackerSensorDescription, ...] = (

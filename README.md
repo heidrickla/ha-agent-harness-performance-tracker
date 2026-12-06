@@ -52,7 +52,7 @@ Options (Configure): settled runs to confirm a harness version (10), regression 
 | Kind | Name | What it shows or does |
 |---|---|---|
 | Sensors | Runs, Harness version, Last run | Runs stored, the current version, the latest outcome |
-| Sensors | Success rate, Verified rate | Passes on the current version, and passes a person or an oracle confirmed |
+| Sensors | Success rate, Verified rate | Passes on the current version and runs with human confirmation or checked evidence |
 | Sensors | Median turns, Median duration, Interventions per run, Denials per run, Cost | Effort and spend per run |
 | Sensors | Baseline harness version, Improvement over baseline, Regressed tasks | The version compared against, the difference in points, and the task ids that broke |
 | Sensors | Window success rate, Window denials per 100 tool calls, Recurring denial classes | The last `window` runs, whatever versions they span |
@@ -61,9 +61,12 @@ Options (Configure): settled runs to confirm a harness version (10), regression 
 | Sidebar page | Harness Performance | Regression evidence, sample counts, and interactive charts with consistent colors for each agent. Effort and cost cards adapt to narrow screens. Admin only |
 | Actions | `record_run`, `record_harness_report` | Record a run or a harness report |
 | Actions | `set_baseline`, `remove_runs`, `retag_runs`, `amend_run` | Pin a baseline, correct stored runs |
+| Actions | `verify_run`, `clear_run_verification` | Attach or clear an independent check for a specific outcome |
 | Events | `agent_harness_performance_tracker_run_recorded`, `_harness_report`, `_regression` | Fire on each run, each report, and when a gate turns on |
 
-The sidebar page, the figures behind it and the four actions that change stored history (`set_baseline`, `remove_runs`, `retag_runs`, `amend_run`) are for administrators only; recording runs and harness reports is open to every user. The webhook address is the reporter's only credential; diagnostics redact it.
+The sidebar, dashboard API, history actions and evidence actions require an administrator. Recording runs and harness reports is open to every user. Diagnostics redact the webhook address and evidence text.
+
+Verification distinguishes human confirmation, checked evidence and self-reports. A CI check can verify the exact delivered commit, and a deployment check can verify a live target. See [reporting and verification](docs/reporting.md#verification).
 
 Regression comparisons match the same task, model and reasoning effort. A partial stays open until the task settles, and a later completion can correct the earlier ledger score while contributing one benchmark attempt. Denial rates use runs with observed denials and tool calls.
 

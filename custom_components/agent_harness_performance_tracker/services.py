@@ -1,10 +1,9 @@
-"""Actions: record a run or a harness report, pin a baseline, remove, retag or
-amend runs.
+"""Actions for recording, maintaining, and verifying runs.
 
 Registered at component setup, not per entry, so an automation calling one
 while the entry is unloaded gets a translated refusal; an unregistered action
 would answer "action not found". Recording a run or a harness report is open
-to every user; the four that change stored history are for administrators.
+to every user. Actions that change stored history are for administrators.
 """
 
 from __future__ import annotations
@@ -36,18 +35,29 @@ from .const import (
     DOMAIN,
     FIELD_HARNESS,
     FIELD_OUTCOME,
+    FIELD_RUN_KEY,
     FIELD_TASK_ID,
+    FIELD_VERIFICATION,
     MAX_REMOVE,
     MAX_RETAG,
     SERVICE_AMEND_RUN,
+    SERVICE_CLEAR_RUN_VERIFICATION,
     SERVICE_RECORD_HARNESS_REPORT,
     SERVICE_RECORD_RUN,
     SERVICE_REMOVE_RUNS,
     SERVICE_RETAG_RUNS,
     SERVICE_SET_BASELINE,
+    SERVICE_VERIFY_RUN,
 )
 from .coordinator import TrackerConfigEntry
-from .schema import AMEND_FIELDS, REPORT_FIELDS, RUN_FIELDS, TEXT
+from .schema import (
+    AMEND_FIELDS,
+    REPORT_FIELDS,
+    RUN_FIELDS,
+    TEXT,
+    VERIFICATION_FIELDS,
+    VERIFICATION_SCHEMA,
+)
 
 RECORD_SCHEMA = vol.Schema(
     {vol.Required(ATTR_CONFIG_ENTRY_ID): cv.string, **RUN_FIELDS}
@@ -81,6 +91,14 @@ RETAG_SCHEMA = vol.Schema(
 
 AMEND_SCHEMA = vol.Schema(
     {vol.Required(ATTR_CONFIG_ENTRY_ID): cv.string, **AMEND_FIELDS}
+)
+_VERIFICATION_RUN = {
+    vol.Required(ATTR_CONFIG_ENTRY_ID): cv.string,
+    vol.Required(FIELD_RUN_KEY): vol.All(str, TEXT),
+}
+VERIFY_SCHEMA = vol.Schema({**_VERIFICATION_RUN, **VERIFICATION_FIELDS})
+CLEAR_VERIFICATION_SCHEMA = vol.Schema(
+    {**_VERIFICATION_RUN, vol.Required(FIELD_VERIFICATION): VERIFICATION_SCHEMA}
 )
 
 
@@ -223,7 +241,31 @@ async def _amend_run(call: ServiceCall) -> ServiceResponse:
     return cast("dict[str, JsonValueType]", amend.answer(task_id, name, change, snap))
 
 
-# Recording is open to every user. The four actions that change stored history
+async def _verify_run(call: ServiceCall) -> ServiceResponse:
+    entry = _entry(call.hass, call.data[ATTR_CONFIG_ENTRY_ID])
+    run_key = call.data[FIELD_RUN_KEY]
+    details = {
+        k: v
+        for k, v in call.data.items()
+        if k not in (ATTR_CONFIG_ENTRY_ID, FIELD_RUN_KEY)
+    }
+    verification = await entry.runtime_data.coordinator.async_verify_run(
+        run_key, details
+    )
+    return {FIELD_RUN_KEY: run_key, FIELD_VERIFICATION: verification}
+
+
+async def _clear_run_verification(call: ServiceCall) -> ServiceResponse:
+    entry = _entry(call.hass, call.data[ATTR_CONFIG_ENTRY_ID])
+    run_key = call.data[FIELD_RUN_KEY]
+    verification = call.data[FIELD_VERIFICATION]
+    await entry.runtime_data.coordinator.async_clear_run_verification(
+        run_key, verification
+    )
+    return {FIELD_RUN_KEY: run_key, FIELD_VERIFICATION: verification}
+
+
+# Recording is open to every user. The actions that change stored history
 # are for administrators; a call with no user (an automation, a script) passes.
 _OPEN = (
     (SERVICE_RECORD_RUN, _record_run, RECORD_SCHEMA),
@@ -234,6 +276,12 @@ _ADMIN = (
     (SERVICE_REMOVE_RUNS, _remove_runs, REMOVE_SCHEMA),
     (SERVICE_RETAG_RUNS, _retag_runs, RETAG_SCHEMA),
     (SERVICE_AMEND_RUN, _amend_run, AMEND_SCHEMA),
+    (SERVICE_VERIFY_RUN, _verify_run, VERIFY_SCHEMA),
+    (
+        SERVICE_CLEAR_RUN_VERIFICATION,
+        _clear_run_verification,
+        CLEAR_VERIFICATION_SCHEMA,
+    ),
 )
 
 

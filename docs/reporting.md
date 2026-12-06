@@ -12,7 +12,7 @@ Two ways in, one record. Every field except the first two is optional.
 | `outcome` | `pass`, `fail`, `partial` | How the run ended. |
 | `task_id` | text | Stable id of a repeatable task. Needed for the per-task half of the gate. |
 | `task_class` | text | Category of work: `publish`, `build`, `ops`, or your own. |
-| `verified` | boolean | The result was confirmed by a person or an oracle, not by the agent's own report. Default false. |
+| `verified` | boolean | Confirmation from a person or an oracle, as recorded by the reporter. Default false. |
 | `turns` | integer | Assistant turns. |
 | `tool_calls` | integer | Tool calls made. |
 | `duration_s` | number | Wall-clock seconds. |
@@ -63,6 +63,25 @@ curl --json @run.json "$URL"
 ```
 
 Both answer with the run count, the current version, its success rate and whether the gate is failing. A bad field is refused with its name. A GET on the webhook answers the agent's settings: `agent`, `agent_program`, `selection`, `harness_files`, `version_label`, `fingerprint_schema`.
+
+## Verification
+
+The dashboard shows human-confirmed, evidence-verified and self-reported runs. A run with both a confirmation and a receipt counts once, under human confirmation. Verified rate includes both kinds of verification. The outcome stays separate, so a receipt can cover the finished portion of a partial run. An outcome change clears its receipt. Verify the new outcome against its own evidence.
+
+A trusted CI or deployment process can attach an independently checked result through the administrator action `agent_harness_performance_tracker.verify_run`. Give it the `config_entry_id`, exact `run_key`, current `outcome`, evidence `kind` (`ci` or `readback`), `target` and `reference`. The action records the time and returns the receipt. The Last run sensor shows `verification_run`, the status and any attached receipts. Pass that identifier as `run_key`. Use an artifact, check or readback reference that identifies what the verifier measured. Keep credentials out of those fields.
+
+The run webhook records outcomes. Evidence can be attached through the administrator action after the outcome is recorded. The tracker trusts the administrator's verifier to select the checks for the run and reports the scope in each receipt. It keeps one receipt per evidence kind, so a run can show both CI and readback. To clear a receipt, call `clear_run_verification` with the same entry and run key and the full receipt returned by the tracker. Repeating the same verification is safe to retry.
+
+### Verify through an SSH broker
+
+The optional verifier uses the existing `vault-read` and `vault-agent` SSH aliases. It looks up evidence through the read alias and submits through the administrator service using the agent alias. The ordinary reporting webhook remains available independently.
+
+```bash
+python tools/verify_run.py --config-entry ENTRY --run-key RUN --forge-repo owner/project --ref main --commit FULL_SHA --require-check 'Tests / integration'
+python tools/verify_run.py --config-entry ENTRY --run-key RUN --expect-state sensor.deployed_version=1.2.3 --observed-after 2026-12-05T12:00:00Z
+```
+
+Use `--outcome partial` for evidence scoped to an open partial. Pass the expected commit and check names from the job that delivered the work. The verifier requires each named CI job and any applicable Forge branch protection checks to pass on the full commit. It confirms that the delivery branch points to that commit. A successful aggregate status can still include skipped jobs. For a deployment, use its start time as `--observed-after`. The live state must match and its report must be at least that recent. `--dry-run` checks the source and prints the proposed receipt. A successful submission prints the exact receipt, entry and run key for later inspection or clearing.
 
 ### The harness report
 

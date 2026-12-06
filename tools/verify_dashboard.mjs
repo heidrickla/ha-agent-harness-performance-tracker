@@ -83,7 +83,17 @@ try {
         callApi: async (_method, path) => {
           window._calls += 1;
           const range = new URL(path, location.origin).searchParams.get('range');
-          return structuredClone(data[range]);
+          const result = structuredClone(data[range]);
+          if (window._legacyVerification) {
+            for (const agent of result.agents) {
+              for (const row of [agent.summary, ...agent.weekly]) {
+                delete row.evidence_verified_runs;
+                delete row.human_confirmed_runs;
+                delete row.self_reported_runs;
+              }
+            }
+          }
+          return result;
         }
       };
       document.body.append(panel);
@@ -111,6 +121,32 @@ try {
     check(await page.evaluate(() => [...panel.shadowRoot.querySelectorAll('svg text')].every((text) => getComputedStyle(text).fill === getComputedStyle(panel.shadowRoot.querySelector('.wrap')).getPropertyValue('--muted').trim() || getComputedStyle(text).fill !== 'rgb(0, 0, 0)')), width + ': dark chart labels stay readable');
     check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && panel.scrollWidth <= panel.clientWidth + 1), width + ': no horizontal overflow');
     check(await page.evaluate(() => panel.shadowRoot.querySelectorAll('svg[aria-label]').length >= 8), width + ': graphical metrics present');
+    const verification = page.locator('.verification-breakdown');
+    const verificationText = (agents) => [
+      ['evidence_verified_runs', 'Evidence verified'],
+      ['human_confirmed_runs', 'Human confirmed'],
+      ['self_reported_runs', 'Self-reported'],
+    ].map(([key, label]) => agents.reduce((n, a) => n + a.summary[key], 0) + ' ' + label).join('\n');
+    check(await verification.innerText() === verificationText(data.all.agents), width + ': verification tile presents the three API counts');
+    check(await verification.evaluate((breakdown) => {
+      const tile = breakdown.closest('.tile').getBoundingClientRect();
+      return [...breakdown.children].every((child) => {
+        const range = document.createRange();
+        range.selectNodeContents(child);
+        return [...range.getClientRects()].every((rect) => rect.left >= tile.left && rect.right <= tile.right && rect.bottom <= tile.bottom);
+      });
+    }), width + ': verification tile counts fit inside the tile');
+    const weeklyVerification = page.getByRole('group', { name: /Verified share of runs each week/ });
+    await weeklyVerification.press('End');
+    const weekTip = page.locator('.tip');
+    check((await weekTip.innerText()).includes('Evidence verified')
+      && (await weekTip.innerText()).includes('Human confirmed')
+      && (await weekTip.innerText()).includes('Self-reported')
+      && await weekTip.evaluate((tip) => {
+        const rect = tip.getBoundingClientRect();
+        return rect.left >= 0 && rect.right <= innerWidth;
+      }), width + ': weekly details show the verification split within the viewport');
+    await page.keyboard.press('Escape');
     const gates = page.locator('[data-regression-checks]');
     check(await gates.locator('.gate-row').count() === 3
       && (await gates.innerText()).includes('Waiting for 20 runs')
@@ -180,9 +216,18 @@ try {
     check(await gates.locator('.gate-row').count() === 1 && (await gates.innerText()).includes('Codex'), width + ': agent filter scopes regression evidence');
     check(await page.locator('.eff').first().locator('.row .dot').evaluate((dot) =>
       getComputedStyle(dot).backgroundColor) === colors[1], width + ': the agent retains its color after filtering');
+    const chosen = data['30d'].agents.filter((a) => a.program === 'codex');
+    check(await verification.innerText() === verificationText(chosen), width + ': range and agent filters scope verification counts');
+    await page.evaluate(() => { window._legacyVerification = true; });
+    await page.getByRole('button', { name: 'Refresh data' }).click();
+    await verification.waitFor({ state: 'detached' });
+    const total = page.locator('.tile').filter({ has: page.getByRole('heading', { name: 'Verified', exact: true }) });
+    check((await total.innerText()).includes('%'), width + ': older API replies keep the verified total');
+    await page.evaluate(() => { window._legacyVerification = false; });
     const before = await page.evaluate(() => window._calls);
     await page.evaluate(async () => { window._polls.values().next().value(); await new Promise((r) => setTimeout(r, 0)); });
     check(await page.evaluate(() => window._calls) > before, width + ': visible-page refresh');
+    check(await verification.innerText() === verificationText(chosen), width + ': a fresh reply restores the verification split');
     await page.emulateMedia({ reducedMotion: 'reduce' });
     check(await page.evaluate(() => getComputedStyle(panel.shadowRoot.querySelector('.scan')).display === 'none'), width + ': reduced motion stops the sweep');
     const after = await page.evaluate(() => window._calls);

@@ -1,0 +1,154 @@
+"""The reporter attaches receipts from checked sources to one existing run."""
+
+from __future__ import annotations
+
+from tools import verify_run as verifier
+
+COMMIT = "a" * 40
+CI_ARGS = [
+    "--config-entry",
+    "entry",
+    "--run-key",
+    "run-1",
+    "--forge-repo",
+    "owner/project",
+    "--commit",
+    COMMIT,
+    "--require-check",
+    "Tests",
+]
+
+
+def test_ci_verification_uses_exact_required_check_and_admin_action(monkeypatch):
+    calls = []
+
+    def broker(operation, arguments, payload=None):
+        calls.append((operation, arguments, payload))
+        if operation == "proxy.http":
+            proof = {**payload, "verified_at": "2026-12-05T00:00:00+00:00"}
+            return {
+                "service_response": {
+                    "run_key": payload["run_key"],
+                    "verification": proof,
+                }
+            }
+        if arguments["path"].endswith("/branch_protections"):
+            return {"status": 200, "body": []}
+        if arguments["path"].endswith("/status"):
+            return {
+                "status": 200,
+                "body": {
+                    "sha": COMMIT,
+                    "statuses": [
+                        {"context": "Tests", "status": "success", "id": 19},
+                        {"context": "Optional", "status": "pending", "id": 20},
+                    ],
+                },
+            }
+        return {
+            "status": 200,
+            "body": [{"ref": "refs/heads/main", "object": {"sha": COMMIT}}],
+        }
+
+    monkeypatch.setattr(verifier, "broker_call", broker)
+    assert verifier.main(CI_ARGS) == 0
+    assert [x[0] for x in calls] == ["forge.api.get"] * 3 + ["proxy.http"]
+    assert calls[-1][2] == {
+        "config_entry_id": "entry",
+        "run_key": "run-1",
+        "outcome": "pass",
+        "kind": "ci",
+        "target": "owner/project",
+        "reference": f"Forge main @ {COMMIT}, status IDs 19",
+    }
+
+
+def test_ci_summary_success_cannot_override_skipped_required_job(monkeypatch, capsys):
+    def broker(operation, arguments, payload=None):
+        if arguments["path"].endswith("/branch_protections"):
+            return {"status": 200, "body": []}
+        assert operation == "forge.api.get" and arguments["path"].endswith("/status")
+        assert payload is None
+        return {
+            "status": 200,
+            "body": {
+                "sha": COMMIT,
+                "state": "success",
+                "statuses": [{"context": "Tests", "status": "skipped", "id": 19}],
+            },
+        }
+
+    monkeypatch.setattr(verifier, "broker_call", broker)
+    assert verifier.main(CI_ARGS) == 1
+    assert "required CI check did not pass" in capsys.readouterr().err
+
+
+def test_ci_ref_must_hold_the_checked_commit(monkeypatch, capsys):
+    def forge(path):
+        if path.endswith("/branch_protections"):
+            return []
+        if path.endswith("/status"):
+            return {
+                "sha": COMMIT,
+                "statuses": [{"context": "Tests", "status": "success", "id": 19}],
+            }
+        return [{"ref": "refs/heads/main", "object": {"sha": "b" * 40}}]
+
+    monkeypatch.setattr(verifier, "forge_read", forge)
+    assert verifier.main([*CI_ARGS, "--dry-run"]) == 1
+    assert "delivery branch does not point" in capsys.readouterr().err
+
+
+def test_explicit_check_cannot_omit_protected_check(monkeypatch, capsys):
+    def forge(path):
+        if path.endswith("/branch_protections"):
+            return [
+                {
+                    "rule_name": "main",
+                    "enable_status_check": True,
+                    "status_check_contexts": ["Integration"],
+                }
+            ]
+        assert path.endswith("/status")
+        return {
+            "sha": COMMIT,
+            "statuses": [{"context": "Tests", "status": "success", "id": 19}],
+        }
+
+    monkeypatch.setattr(verifier, "forge_read", forge)
+    assert verifier.main([*CI_ARGS, "--dry-run"]) == 1
+    assert "required CI check did not pass: Integration" in capsys.readouterr().err
+
+
+def test_readback_compares_live_value_but_does_not_store_it(monkeypatch, capsys):
+    argv = [
+        "--config-entry",
+        "entry",
+        "--run-key",
+        "run-1",
+        "--expect-state",
+        "sensor.current_build=3.4.5",
+        "--observed-after",
+        "2026-12-05T19:00:00+00:00",
+        "--dry-run",
+    ]
+
+    def broker(operation, arguments, payload=None):
+        assert operation == "ha.entity.get"
+        assert arguments == {"entity": "sensor.current_build"}
+        assert payload is None
+        return {
+            "entity_id": "sensor.current_build",
+            "state": "3.4.5",
+            "last_reported": "2026-12-05T20:00:00+00:00",
+        }
+
+    monkeypatch.setattr(verifier, "broker_call", broker)
+    assert verifier.main(argv) == 0
+    assert "sensor.current_build" in (out := capsys.readouterr().out)
+    assert "3.4.5" not in out
+    assert verifier.main([*argv[:-2], "2026-12-05T21:00:00+00:00", "--dry-run"]) == 1
+    assert "before the specified time" in capsys.readouterr().err
+    argv[argv.index("--expect-state") + 1] = "sensor.current_build=3.4.6"
+    assert verifier.main(argv) == 1
+    assert "expected state" in capsys.readouterr().err

@@ -12,7 +12,7 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.auth.models import User
 from homeassistant.components import frontend
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import CLIENT_ID, MockConfigEntry
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
@@ -24,6 +24,7 @@ from custom_components.agent_harness_performance_tracker.const import (
     DASHBOARD_URL,
     DOMAIN,
     PANEL_URL,
+    SERVICE_VERIFY_RUN,
 )
 
 from .conftest import AGENT, WEBHOOK_ID, run
@@ -132,7 +133,23 @@ async def test_the_payload_holds_the_agent_figures_and_none_of_the_secrets(
         harness_manifest={"program": "codex", "mode": "automatic", "files": 3},
     )
     freezer.move_to("2026-11-29 23:30:00+00:00")  # Monday 12:30 in Auckland
-    await _record(config_entry, harness="v2", outcome="partial", model="m1")
+    await _record(
+        config_entry, harness="v2", outcome="partial", model="m1", run_key="v2-partial"
+    )
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_VERIFY_RUN,
+        {
+            "config_entry_id": config_entry.entry_id,
+            "run_key": "v2-partial",
+            "kind": "readback",
+            "target": "controlled target",
+            "reference": "private readback reference",
+            "outcome": "partial",
+        },
+        blocking=True,
+        context=Context(user_id=hass_admin_user.id),
+    )
     freezer.move_to("2026-11-30 01:00:00+00:00")
     client = await _admin_client(hass, hass_client, hass_admin_user)
     resp = await _get(client)
@@ -140,6 +157,7 @@ async def test_the_payload_holds_the_agent_figures_and_none_of_the_secrets(
     assert WEBHOOK_ID not in text
     assert SECRET_NOTE not in text
     assert "harness_manifest" not in text
+    assert "private readback reference" not in text
     body = await resp.json()
     assert body["timezone"] == "Pacific/Auckland"
     assert body["generated_at"] == "2026-11-30T01:00:00+00:00"
@@ -153,9 +171,12 @@ async def test_the_payload_holds_the_agent_figures_and_none_of_the_secrets(
         "passes": 1,
         "partials": 1,
         "fails": 0,
-        "verified_runs": 1,
+        "verified_runs": 2,
+        "evidence_verified_runs": 1,
+        "human_confirmed_runs": 1,
+        "self_reported_runs": 0,
         "pass_rate": 50.0,
-        "verified_rate": 50.0,
+        "verified_rate": 100.0,
         "versions": 2,
         "denials_per_100_calls": 1.0,
         "denial_sample": {"denials": 2, "calls": 200},

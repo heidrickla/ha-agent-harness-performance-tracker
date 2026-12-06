@@ -325,6 +325,54 @@
         }
       }
     },
+    "verify_run": {
+      "name": "Verify run",
+      "description": "Attaches CI or live readback evidence to a stored run. The supplied outcome must match the run's current outcome. Administrators only.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Agent",
+          "description": "The agent's config entry."
+        },
+        "run_key": {
+          "name": "Run key",
+          "description": "The exact run_key, or the recorded_at time for a run without a key."
+        },
+        "outcome": {
+          "name": "Expected outcome",
+          "description": "The outcome supported by the evidence."
+        },
+        "kind": {
+          "name": "Evidence source",
+          "description": "CI or live readback."
+        },
+        "target": {
+          "name": "Target",
+          "description": "A label for the CI job or the system that was checked."
+        },
+        "reference": {
+          "name": "Reference",
+          "description": "An identifier for the CI result or readback."
+        }
+      }
+    },
+    "clear_run_verification": {
+      "name": "Clear run verification",
+      "description": "Removes the specified evidence from the run when it matches the stored evidence. Administrators only.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Agent",
+          "description": "The agent's config entry."
+        },
+        "run_key": {
+          "name": "Run key",
+          "description": "The exact run_key, or the recorded_at time for a run without a key."
+        },
+        "verification": {
+          "name": "Verification",
+          "description": "The verification object returned by Verify run, including its verified_at timestamp."
+        }
+      }
+    },
     "record_harness_report": {
       "name": "Record harness report",
       "description": "Records what the harness checker found in the harness of one version and which tool calls gave the agent the most trouble. An issue stays open while later reports hold its finding, and is resolved by the first later version whose report no longer does. A finding that comes back opens its issue again.",
@@ -415,6 +463,15 @@
     },
     "same_outcome": {
       "message": "The run's outcome is already {outcome}; nothing was amended."
+    },
+    "verification_run_not_found": {
+      "message": "No single retained run matches {run_key}."
+    },
+    "verification_outcome_mismatch": {
+      "message": "The current outcome of run {run_key} does not match {outcome}."
+    },
+    "verification_changed": {
+      "message": "The stored evidence for run {run_key} does not match the supplied verification."
     }
   },
   "issues": {
@@ -447,6 +504,12 @@
       "options": {
         "automatic": "Automatic",
         "manual": "Manual"
+      }
+    },
+    "verification_kind": {
+      "options": {
+        "ci": "CI",
+        "readback": "Live readback"
       }
     }
   }

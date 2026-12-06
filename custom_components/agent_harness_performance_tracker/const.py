@@ -67,6 +67,7 @@ FIELD_TASK_ID: Final = "task_id"
 FIELD_TASK_CLASS: Final = "task_class"
 FIELD_OUTCOME: Final = "outcome"
 FIELD_VERIFIED: Final = "verified"
+FIELD_VERIFICATION: Final = "verification"
 FIELD_TURNS: Final = "turns"
 FIELD_TOOL_CALLS: Final = "tool_calls"
 FIELD_DURATION: Final = "duration_s"
@@ -118,6 +119,15 @@ KIND_AMEND_RUN: Final = "amend_run"
 ATTR_RUN: Final = "run"
 ATTR_REASON: Final = "reason"
 FIELD_AMENDMENTS: Final = "amendments"
+
+SERVICE_VERIFY_RUN: Final = "verify_run"
+SERVICE_CLEAR_RUN_VERIFICATION: Final = "clear_run_verification"
+FIELD_VERIFICATION_TARGET: Final = "target"
+FIELD_VERIFICATION_REFERENCE: Final = "reference"
+FIELD_VERIFIED_AT: Final = "verified_at"
+VERIFICATION_KINDS: Final = ("ci", "readback")
+MAX_VERIFICATION_TARGET: Final = 120
+MAX_VERIFICATION_REFERENCE: Final = 512
 
 # The harness report: what `agentsafe-harness check` and `candidates` found, posted
 # with the harness version they read. A webhook body names it with `kind`; a body

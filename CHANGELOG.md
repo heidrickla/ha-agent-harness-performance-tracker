@@ -2,6 +2,13 @@
 
 Newest first, in the style of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Show human confirmation, checked evidence and self-reports separately. Attach evidence to an exact run through an administrator action.
+- Verify named Forge CI jobs for the delivered commit or check a live Home Assistant state with the reporter.
+
 ## [0.10.3] - 2026-12-05
 
 ### Added

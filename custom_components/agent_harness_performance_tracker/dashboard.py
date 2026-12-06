@@ -30,12 +30,11 @@ from .const import (
     FIELD_OUTPUT_TOKENS,
     FIELD_RECORDED_AT,
     FIELD_TOOL_CALLS,
-    FIELD_VERIFIED,
     OUTCOME_FAIL,
     OUTCOME_PARTIAL,
     OUTCOME_PASS,
 )
-from .metrics import DenialSample, Snapshot
+from .metrics import DenialSample, Snapshot, verification_status
 
 RANGE_ALL = "all"
 # The days each range reaches back from now; None keeps everything retained.
@@ -79,7 +78,8 @@ def metrics(runs: list[Run]) -> dict[str, Any]:
     the sum of denials over the sum of tool calls across those same runs.
     """
     outcomes = Counter(r.get(FIELD_OUTCOME) for r in runs)
-    verified = sum(bool(r.get(FIELD_VERIFIED)) for r in runs)
+    verification = Counter(verification_status(r) for r in runs)
+    verified = verification["evidence_verified"] + verification["human_confirmed"]
     durations = [d for r in runs if (d := _number(r.get(FIELD_DURATION))) is not None]
     calls = [c for r in runs if (c := _number(r.get(FIELD_TOOL_CALLS))) is not None]
     tokens = [t for r in runs if (t := _tokens(r)) is not None]
@@ -94,6 +94,9 @@ def metrics(runs: list[Run]) -> dict[str, Any]:
         "partials": outcomes[OUTCOME_PARTIAL],
         "fails": outcomes[OUTCOME_FAIL],
         "verified_runs": verified,
+        "evidence_verified_runs": verification["evidence_verified"],
+        "human_confirmed_runs": verification["human_confirmed"],
+        "self_reported_runs": verification["self_reported"],
         "pass_rate": _rate(outcomes[OUTCOME_PASS], len(runs)),
         "verified_rate": _rate(verified, len(runs)),
         "versions": len({str(r.get(FIELD_HARNESS)) for r in runs}),
