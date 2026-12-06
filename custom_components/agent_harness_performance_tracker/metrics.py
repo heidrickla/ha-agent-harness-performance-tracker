@@ -64,9 +64,12 @@ from .const import (
     FIELD_TURNS,
     FIELD_VERIFICATION,
     FIELD_VERIFIED,
+    ORIGINAL_VERIFICATION_KINDS,
     OUTCOME_PARTIAL,
     OUTCOME_PASS,
     VERIFICATION_KINDS,
+    VERIFICATION_LATER_COMPLETION,
+    VERIFICATION_REVIEW_FAILED,
 )
 
 _HOOK_RUN_KEY = r"[0-9a-f]{24}"
@@ -78,7 +81,7 @@ _HOOKS_WITHOUT_DENIALS = {"antigravity", "cline", "cursor"}
 
 
 def verification_receipts(run: dict[str, Any]) -> dict[str, Any]:
-    """Return evidence that covers this outcome."""
+    """Return the verification receipts and reviews for the current outcome."""
     evidence = run.get(FIELD_VERIFICATION)
     if not isinstance(evidence, dict):
         return {}
@@ -94,12 +97,23 @@ def verification_receipts(run: dict[str, Any]) -> dict[str, Any]:
 
 def verification_status(
     run: dict[str, Any],
-) -> Literal["human_confirmed", "evidence_verified", "self_reported"]:
-    """Classify one outcome using independent evidence or legacy confirmation."""
+) -> Literal[
+    "human_confirmed",
+    "evidence_verified",
+    "completed_later",
+    "verification_failed",
+    "self_reported",
+]:
+    """Classify the run's verification separately from its recorded outcome."""
     if run.get(FIELD_VERIFIED):
         return "human_confirmed"
-    if verification_receipts(run):
+    receipts = verification_receipts(run)
+    if any(kind in receipts for kind in ORIGINAL_VERIFICATION_KINDS):
         return "evidence_verified"
+    if VERIFICATION_LATER_COMPLETION in receipts:
+        return "completed_later"
+    if VERIFICATION_REVIEW_FAILED in receipts:
+        return "verification_failed"
     return "self_reported"
 
 
@@ -216,7 +230,7 @@ class HarnessStats:
 def _add(s: HarnessStats, run: dict[str, Any]) -> None:
     s.runs += 1
     s.passes += run.get(FIELD_OUTCOME) == OUTCOME_PASS
-    s.verified += verification_status(run) != "self_reported"
+    s.verified += verification_status(run) in ("human_confirmed", "evidence_verified")
     if run.get(FIELD_TURNS) is not None:
         s.turns.append(int(run[FIELD_TURNS]))
     if run.get(FIELD_DURATION) is not None:

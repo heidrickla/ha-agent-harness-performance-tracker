@@ -137,6 +137,55 @@ async def test_verify_is_idempotent_and_clear_compares_the_stored_record(
     assert "verification" not in config_entry.runtime_data.store.runs[0]
 
 
+async def test_history_review_keeps_original_verdict_and_harness_score(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+    await _call(
+        hass, "record_run", _fields(config_entry, **run(outcome="partial")), None
+    )
+    (row,) = config_entry.runtime_data.store.runs
+    expected = {
+        **READBACK,
+        "outcome": "partial",
+        "kind": "review_failed",
+        "reference": "review of the archived sources",
+    }
+    closed = await _call(hass, "verify_run", _fields(config_entry, **expected), None)
+    last_run = PREFIX + "last_run"
+    assert hass.states.get(last_run).attributes["verification_status"] == (
+        "verification_failed"
+    )
+
+    later = {**expected, "kind": "later_completion", "reference": "later pass run 44"}
+    confirmed = await _call(hass, "verify_run", _fields(config_entry, **later), None)
+    assert hass.states.get(last_run).attributes["verification_status"] == (
+        "completed_later"
+    )
+    assert hass.states.get(PREFIX + "verified_rate").state == "0.0"
+    assert row["outcome"] == "partial"
+    assert row["verified"] is False
+
+    await _call(
+        hass,
+        "clear_run_verification",
+        _fields(config_entry, verification=confirmed["verification"]),
+        None,
+    )
+    assert hass.states.get(last_run).attributes["verification_status"] == (
+        "verification_failed"
+    )
+    await _call(
+        hass,
+        "clear_run_verification",
+        _fields(config_entry, verification=closed["verification"]),
+        None,
+    )
+    assert (
+        hass.states.get(last_run).attributes["verification_status"] == "self_reported"
+    )
+
+
 async def test_a_run_without_a_key_can_use_its_recording_time(
     hass: HomeAssistant, config_entry: MockConfigEntry
 ) -> None:

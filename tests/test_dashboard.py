@@ -237,6 +237,32 @@ def test_verification_counts_are_exclusive_and_agree_across_groupings():
         assert figures["verified_rate"] == 60.0
 
 
+def test_historical_verification_review_counts_dispositions_separately():
+    timestamp = "2026-11-02T10:00:00+00:00"
+    receipt = {
+        "kind": "review_failed",
+        "target": "historical work",
+        "reference": "original archive review",
+        "outcome": "partial",
+        "verified_at": timestamp,
+    }
+    failed = {"review_failed": receipt}
+    later = {"later_completion": {**receipt, "kind": "later_completion"}}
+    summary = payload(
+        [
+            run(timestamp, outcome="partial", verification={**failed, **later}),
+            run(timestamp, outcome="partial", verification=failed),
+            run(timestamp, outcome="partial"),
+        ]
+    )["summary"]
+    assert summary["completed_later_runs"] == 1
+    assert summary["verification_failed_runs"] == 1
+    assert summary["self_reported_runs"] == 1
+    assert summary["verified_runs"] == 1
+    assert summary["partials"] == 3
+    assert summary["fails"] == 0
+
+
 def test_denials_per_100_calls_sums_only_the_runs_that_have_both():
     runs = [
         run("2026-11-02T10:00:00+00:00", denials=5, tool_calls=100),

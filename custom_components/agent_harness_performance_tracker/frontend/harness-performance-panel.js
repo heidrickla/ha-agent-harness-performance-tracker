@@ -117,7 +117,14 @@ const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const int = (v) => (num(v) === null ? "–" : Math.round(v).toLocaleString());
 function verificationLines(rows) {
   if (!rows.every((row) => VERIFICATION_COUNTS.every(([key]) => num(row[key]) !== null))) return [];
-  return VERIFICATION_COUNTS.map(([key, label]) => `${int(sum(rows, (row) => row[key]))} ${label}`);
+  const counts = [...VERIFICATION_COUNTS];
+  for (const [key, label] of [
+    ["completed_later_runs", "Completed later"],
+    ["verification_failed_runs", "Verification failed"],
+  ]) {
+    if (rows.some((row) => num(row[key]) > 0)) counts.push([key, label]);
+  }
+  return counts.map(([key, label]) => `${int(sum(rows, (row) => row[key]))} ${label}`);
 }
 const pct = (v, d = 1) => (num(v) === null ? "–" : `${v.toFixed(d)}%`);
 const pp = (v) => (num(v) === null ? "–" : `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(1)} pp`);
