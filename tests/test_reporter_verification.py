@@ -167,6 +167,65 @@ def test_pending_same_commit_push_does_not_reuse_earlier_job(monkeypatch, capsys
     assert "required CI check did not pass: Tests" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("steps", "code"),
+    [
+        ([], 1),
+        ([("pytest", 3, "completed", "skipped")], 1),
+        ([("pytest", 3, "in_progress", "success")], 1),
+        (
+            [
+                ("pytest", 3, "completed", "success"),
+                ("pytest", 4, "completed", "skipped"),
+            ],
+            1,
+        ),
+        (
+            [
+                ("pytest", 3, "completed", "success"),
+                ("lint", 4, "completed", "skipped"),
+            ],
+            0,
+        ),
+    ],
+)
+def test_required_step_uses_its_own_result(monkeypatch, capsys, steps, code):
+    def forge(path):
+        if path.endswith("/branch_protections"):
+            return []
+        if "/git/refs/" in path:
+            return [{"ref": "refs/heads/main", "object": {"sha": COMMIT}}]
+        body = push_sources(path)
+        if path.endswith("/jobs"):
+            body["jobs"][0]["steps"] = [
+                {
+                    "name": name,
+                    "number": number,
+                    "status": status,
+                    "conclusion": conclusion,
+                }
+                for name, number, status, conclusion in steps
+            ]
+        return body
+
+    monkeypatch.setattr(verifier, "forge_read", forge)
+    argv = [
+        *CI_ARGS[:-2],
+        "--workflow-run",
+        "32",
+        "--require-step",
+        "32:Tests",
+        "pytest",
+        "--dry-run",
+    ]
+    assert verifier.main(argv) == code
+    result = capsys.readouterr()
+    if code:
+        assert "required CI step did not pass: 32:Tests / pytest" in result.err
+    else:
+        assert "workflow run 32, job IDs 19, steps 19/3" in result.out
+
+
 def test_ci_ref_must_hold_the_checked_commit(monkeypatch, capsys):
     def forge(path):
         if path.endswith("/branch_protections"):

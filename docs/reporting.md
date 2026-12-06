@@ -89,6 +89,8 @@ For a historical receipt, give `--historical-window START END` from the original
 
 When two selected workflows use the same job name, qualify it with the workflow run ID, as in `--require-check 3689:rust --require-check 3690:rust`.
 
+Use `--require-step JOB STEP` when the evidence depends on a particular workflow step. For example, `--require-step 'Python gates' pytest` requires both the job and its pytest step to complete successfully. Repeat the option for each required step. Qualify the job with its workflow run ID if its name appears in multiple workflows. The receipt includes the job ID and step number.
+
 ### The harness report
 
 A second kind of body on the same webhook, for the harness checker's findings. A body with `"kind": "harness_report"` is a report; a body with no kind is a run.
