@@ -27,6 +27,8 @@ from .const import (
     FIELD_VERIFICATION,
     FIELD_VERIFIED_AT,
     MAX_RUN_KEYS,
+    VERIFICATION_OWNER_ACCEPTED,
+    VERIFICATION_REVIEW_FAILED,
 )
 from .harness_issues import apply_report, report_meta, trim
 
@@ -210,7 +212,10 @@ class RunStore:
                 return dict(current)
 
             verification = {**details, FIELD_VERIFIED_AT: dt_util.utcnow().isoformat()}
-            await self._async_write_verification(run, {**evidence, kind: verification})
+            updated = {**evidence, kind: verification}
+            if kind == VERIFICATION_OWNER_ACCEPTED:
+                updated.pop(VERIFICATION_REVIEW_FAILED, None)
+            await self._async_write_verification(run, updated)
             return dict(verification)
 
     async def async_clear_run_verification(

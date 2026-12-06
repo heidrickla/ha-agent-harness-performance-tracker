@@ -69,6 +69,7 @@ from .const import (
     OUTCOME_PASS,
     VERIFICATION_KINDS,
     VERIFICATION_LATER_COMPLETION,
+    VERIFICATION_OWNER_ACCEPTED,
     VERIFICATION_REVIEW_FAILED,
 )
 
@@ -101,6 +102,7 @@ def verification_status(
     "human_confirmed",
     "evidence_verified",
     "completed_later",
+    "owner_accepted",
     "verification_failed",
     "self_reported",
 ]:
@@ -112,6 +114,8 @@ def verification_status(
         return "evidence_verified"
     if VERIFICATION_LATER_COMPLETION in receipts:
         return "completed_later"
+    if VERIFICATION_OWNER_ACCEPTED in receipts:
+        return "owner_accepted"
     if VERIFICATION_REVIEW_FAILED in receipts:
         return "verification_failed"
     return "self_reported"

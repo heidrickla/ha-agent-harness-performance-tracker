@@ -120,6 +120,7 @@ function verificationLines(rows) {
   const counts = [...VERIFICATION_COUNTS];
   for (const [key, label] of [
     ["completed_later_runs", "Completed later"],
+    ["owner_accepted_runs", "Accepted by owner"],
     ["verification_failed_runs", "Could not verify"],
   ]) {
     if (rows.some((row) => num(row[key]) > 0)) counts.push([key, label]);

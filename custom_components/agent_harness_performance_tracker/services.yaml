@@ -252,6 +252,7 @@ verify_run:
             - ci
             - readback
             - later_completion
+            - owner_accepted
             - review_failed
     target:
       required: true

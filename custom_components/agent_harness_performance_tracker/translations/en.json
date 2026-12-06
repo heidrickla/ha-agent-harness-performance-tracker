@@ -327,7 +327,7 @@
     },
     "verify_run": {
       "name": "Verify run",
-      "description": "Records original evidence, verified later completion, or a failed verification review. The supplied outcome must match the stored outcome. Administrators only.",
+      "description": "Records original evidence, verified later completion, an owner-approved closure, or an inconclusive verification review. The supplied outcome must match the stored outcome. Administrators only.",
       "fields": {
         "config_entry_id": {
           "name": "Agent",
@@ -343,7 +343,7 @@
         },
         "kind": {
           "name": "Evidence source",
-          "description": "Original CI, original readback, later completion, or failed verification review."
+          "description": "Original CI, original readback, later completion, owner-approved closure, or an inconclusive verification review."
         },
         "target": {
           "name": "Target",
@@ -511,7 +511,8 @@
         "ci": "CI",
         "readback": "Live readback",
         "later_completion": "Completed later",
-        "review_failed": "Verification failed"
+        "owner_accepted": "Accepted by owner",
+        "review_failed": "Could not verify"
       }
     }
   }

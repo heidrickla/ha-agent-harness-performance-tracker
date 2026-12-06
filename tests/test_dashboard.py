@@ -248,18 +248,21 @@ def test_historical_verification_review_counts_dispositions_separately():
     }
     failed = {"review_failed": receipt}
     later = {"later_completion": {**receipt, "kind": "later_completion"}}
+    accepted = {"owner_accepted": {**receipt, "kind": "owner_accepted"}}
     summary = payload(
         [
             run(timestamp, outcome="partial", verification={**failed, **later}),
             run(timestamp, outcome="partial", verification=failed),
+            run(timestamp, outcome="partial", verification={**failed, **accepted}),
             run(timestamp, outcome="partial"),
         ]
     )["summary"]
     assert summary["completed_later_runs"] == 1
+    assert summary["owner_accepted_runs"] == 1
     assert summary["verification_failed_runs"] == 1
     assert summary["self_reported_runs"] == 1
-    assert summary["verified_runs"] == 1
-    assert summary["partials"] == 3
+    assert summary["verified_runs"] == 2
+    assert summary["partials"] == 4
     assert summary["fails"] == 0
 
 

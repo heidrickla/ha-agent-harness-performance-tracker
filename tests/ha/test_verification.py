@@ -186,6 +186,28 @@ async def test_history_review_keeps_original_verdict_and_harness_score(
     )
 
 
+async def test_owner_accepted_replaces_inconclusive_review(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+    await _call(hass, "record_run", _fields(config_entry, **run(outcome="fail")), None)
+    review = {**READBACK, "outcome": "fail", "kind": "review_failed"}
+    await _call(hass, "verify_run", _fields(config_entry, **review), None)
+    accepted = {**review, "kind": "owner_accepted", "reference": "owner approval"}
+    result = await _call(hass, "verify_run", _fields(config_entry, **accepted), None)
+    (row,) = config_entry.runtime_data.store.runs
+    assert row["verification"] == {"owner_accepted": result["verification"]}
+    assert row["outcome"] == "fail"
+    assert hass.states.get(PREFIX + "last_run").attributes["verification_status"] == (
+        "owner_accepted"
+    )
+    assert hass.states.get(PREFIX + "verified_rate").state == "0.0"
+    assert (
+        await _call(hass, "verify_run", _fields(config_entry, **accepted), None)
+        == result
+    )
+
+
 async def test_a_run_without_a_key_can_use_its_recording_time(
     hass: HomeAssistant, config_entry: MockConfigEntry
 ) -> None:
