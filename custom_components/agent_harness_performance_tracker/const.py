@@ -7,7 +7,7 @@ from typing import Final
 DOMAIN: Final = "agent_harness_performance_tracker"
 NAME: Final = "Agent Harness Performance Tracker"
 MANUFACTURER: Final = "Lewis Heidrick"
-VERSION: Final = "0.10.3"
+VERSION: Final = "0.10.4"
 # Setup links to the published reporter artifact, independent of dashboard patches.
 REPORTER_VERSION: Final = "0.10.1"
 REPORTER_URL: Final = (

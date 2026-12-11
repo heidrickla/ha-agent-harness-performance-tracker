@@ -4,10 +4,18 @@ Newest first, in the style of [Keep a Changelog](https://keepachangelog.com/en/1
 
 ## [Unreleased]
 
+## [0.10.4] - 2026-12-11
+
 ### Added
 
 - Show human confirmation, checked evidence and self-reports separately. Attach evidence to an exact run through an administrator action.
 - Verify named Forge CI jobs for the delivered commit or check a live Home Assistant state with the reporter.
+- Record owner-approved closures for historical runs while preserving their original outcomes.
+
+### Fixed
+
+- Count open partial runs and missing verification separately from failed runs in the dashboard.
+- Reload the dashboard when its served assets change, so a running Home Assistant session can use the new panel.
 
 ## [0.10.3] - 2026-12-05
 
