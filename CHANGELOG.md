@@ -4,6 +4,11 @@ Newest first, in the style of [Keep a Changelog](https://keepachangelog.com/en/1
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep focus on the same chart point when resizing, and keep dismissed details closed until the next interaction.
+- Update the shared dashboard theme to Airgap 1.4.0.
+
 ## [0.10.4] - 2026-12-11
 
 ### Added
