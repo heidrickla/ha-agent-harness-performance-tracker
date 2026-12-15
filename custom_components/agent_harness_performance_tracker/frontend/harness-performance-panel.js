@@ -190,6 +190,7 @@ const LOGO = () =>
 // ---- Charts: native SVG, sized to their box, with pointer, touch and keyboard scrubbing.
 let chartSeq = 0;
 const colorOf = (i) => `var(${AGENT_COLORS[i % AGENT_COLORS.length]})`;
+const focusWithoutTooltip = new WeakSet();
 
 // Redraws build(width) whenever the box width changes.
 function fit(host, box, build) {
@@ -197,9 +198,17 @@ function fit(host, box, build) {
     const w = Math.max(240, Math.floor(box.clientWidth || 560));
     if (box._w === w && box.firstChild) return;
     box._w = w;
-    const keepFocus = box.contains(host.shadowRoot.activeElement);
+    const focused = host.shadowRoot.activeElement;
+    const focusIndex = box.contains(focused) ? [...box.querySelectorAll("[tabindex]")].indexOf(focused) : -1;
+    const tooltipWasHidden = host._tip.hidden;
     box.replaceChildren(build(w));
-    if (keepFocus) { const f = box.querySelector("[tabindex]"); if (f) f.focus(); }
+    const target = box.querySelectorAll("[tabindex]")[focusIndex];
+    if (target) {
+      // Restoring focus after a resize should honor a dismissed tooltip.
+      if (tooltipWasHidden) focusWithoutTooltip.add(target);
+      target.focus({ preventScroll: true });
+      focusWithoutTooltip.delete(target);
+    }
   };
   draw();
   if (typeof ResizeObserver === "function") {
@@ -231,7 +240,9 @@ function scrub(host, wrap, svg, o) {
   wrap.addEventListener("pointermove", (e) => { if (e.pointerType !== "touch") go(pick(e)); });
   wrap.addEventListener("pointerdown", (e) => go(pick(e)));
   wrap.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch") off(); });
-  wrap.addEventListener("focus", () => go(idx === null ? o.n - 1 : idx, true));
+  wrap.addEventListener("focus", () => {
+    if (!focusWithoutTooltip.has(wrap)) go(idx === null ? o.n - 1 : idx, true);
+  });
   wrap.addEventListener("blur", off);
   wrap.addEventListener("keydown", (e) => {
     const step = { ArrowRight: 1, ArrowLeft: -1, PageUp: 4, PageDown: -4 }[e.key];
@@ -429,7 +440,8 @@ function versionChart(host, o) {
       };
       svg.appendChild(s("circle", { cx: xAt(i), cy: yAt(p.v.pass_rate), r: rOf(p.v.runs), tabindex: 0, role: "img", "aria-label": text,
         style: `fill:${o.agents[p.k].color};fill-opacity:${o.detail ? .2 : 1};stroke:${o.agents[p.k].color};stroke-width:${o.detail ? 1 : 1.6};cursor:pointer`,
-        on: { pointerenter: show, focus: show, click: show, pointerleave: () => host.hideTip(), blur: () => host.hideTip(),
+        on: { pointerenter: show, focus: (e) => { if (!focusWithoutTooltip.has(e.currentTarget)) show(e); },
+          click: show, pointerleave: () => host.hideTip(), blur: () => host.hideTip(),
           keydown: (e) => { if (e.key === "Escape") host.hideTip(); } } }));
     });
     return svg;

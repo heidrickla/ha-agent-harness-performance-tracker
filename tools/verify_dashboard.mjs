@@ -26,11 +26,11 @@ const data = Object.fromEntries(['all', '30d', '90d'].map((range) => [
   range, JSON.parse(execFileSync(python, [join(root, 'tools/dashboard_fixture.py'), '--range', range], { encoding: 'utf8' }))
 ]));
 const moduleText = readFileSync(join(root, 'custom_components/agent_harness_performance_tracker/frontend/harness-performance-panel.js'));
-// Pinned shared theme: airgap-theme 1.3.1, commit 9b34f4deebd581b69ff19d27277ebd65e4270678.
+// Pinned shared theme: airgap-theme 1.4.0, commit f787c329ccee63b7b6be9bee41886ac320dfce48.
 const themeRoot = join(root, 'custom_components/agent_harness_performance_tracker/frontend/airgap-theme');
 for (const [name, expected] of Object.entries({
-  'theme.css': 'd42df6a9fc296b34b53c720ca0fabcff5fa08a15aabcd72f21c92e2e032f5467',
-  'theme.js': '546a8e986bd307589e88689639dff87efd591f68b89b162b78e7c1d0d08f7374'
+  'theme.css': 'a8be8921a6f84ac6b945bd94de09ea5e134e024dafd49a65a99f46b88a0522ed',
+  'theme.js': 'c9b75e8dfccef8e357154768efaa2f48bdbd79cb3414dd1b206e99583e48d5cc'
 })) {
   if (createHash('sha256').update(readFileSync(join(themeRoot, name))).digest('hex') !== expected) throw new Error('Shared theme drift: ' + name);
 }
@@ -169,11 +169,27 @@ try {
     const denialDetails = await page.locator('.tip').innerText();
     check(denialDetails.includes('denials /') && denialDetails.includes('Antigravity: no calls with denial data'), width + ': denial chart distinguishes measured calls from unknown coverage');
     await page.keyboard.press('Escape');
+    const resizeChart = async (selector, nextWidth) => {
+      const chartWidth = await page.locator(selector).locator('svg').getAttribute('width');
+      await page.setViewportSize({ width: nextWidth, height: 900 });
+      await page.waitForFunction(({ selector, chartWidth }) =>
+        panel.shadowRoot.querySelector(selector).querySelector('svg').getAttribute('width') !== chartWidth, { selector, chartWidth });
+    };
     check(await page.evaluate(() => [...panel.shadowRoot.querySelectorAll('[data-harness-trend] circle[aria-label]')].reduce((n, circle) => n + Number(circle.getAttribute('aria-label').match(/of ([0-9,]+) runs/)[1].replaceAll(',', '')), 0) === panel._data.agents.reduce((n, a) => n + a.summary.runs, 0)), width + ': grouped trend counts every run');
     await page.evaluate(() => panel.shadowRoot.querySelector('[data-version-toggle]').focus());
     await page.keyboard.press('Enter');
     check(await page.evaluate(() => panel.shadowRoot.querySelector('[data-version-toggle]').textContent === 'Show trend' && panel.shadowRoot.querySelectorAll('[data-harness-trend] svg > path').length === 0), width + ': optional version scatter has no connecting lines');
     check(await page.evaluate(() => [...panel.shadowRoot.querySelectorAll('circle[aria-label]')].some((x) => x.getAttribute('aria-label').includes('<b>literal</b>')) && !panel.shadowRoot.querySelector('b > b')), width + ': version labels remain text');
+    const scatter = '[data-harness-trend] .plot';
+    const scatterPoint = page.locator(scatter).locator('circle[tabindex]').nth(1);
+    await scatterPoint.focus();
+    check(await weekTip.isVisible(), width + ': focus shows the version details');
+    await page.keyboard.press('Escape');
+    await resizeChart(scatter, width + 80);
+    check(await scatterPoint.evaluate((point) => point.getRootNode().activeElement === point
+      && point.getRootNode().querySelector('.tip').hidden), width + ': scatter resize keeps the same point focused and respects Escape');
+    await resizeChart(scatter, width);
+    await page.locator('[data-version-toggle]').focus();
     await page.keyboard.press('Enter');
     check(await page.evaluate(() => panel.shadowRoot.querySelector('[data-version-toggle]').textContent === 'Show versions'), width + ': keyboard returns to the quiet trend');
     await page.evaluate(() => panel.shadowRoot.querySelector('.plot').focus());
@@ -181,7 +197,16 @@ try {
     check(await page.evaluate(() => !panel.shadowRoot.querySelector('.tip').hidden), width + ': keyboard graph details');
     await page.keyboard.press('Escape');
     check(await page.evaluate(() => panel.shadowRoot.querySelector('.tip').hidden), width + ': keyboard dismiss');
+    const weeklyPass = page.getByRole('group', { name: /Pass rate each week/ });
+    const weeklyChart = '.plot[aria-label^="Pass rate each week"]';
+    await resizeChart(weeklyChart, width + 80);
+    check(await weeklyPass.evaluate((chart) => chart.getRootNode().activeElement === chart
+      && chart.getRootNode().querySelector('.tip').hidden
+      && chart.querySelector('.cur').getAttribute('visibility') === 'hidden'), width + ': chart resize keeps focus and respects Escape');
+    await weeklyPass.press('ArrowLeft');
+    check(await weekTip.isVisible(), width + ': keyboard details can reopen after resizing');
     await page.evaluate(() => panel.shadowRoot.activeElement?.blur());
+    await resizeChart(weeklyChart, width);
     await page.screenshot({ path: join(output, String(width) + '-dark.png'), fullPage: true });
     // The toggle cycles dark, light and Home Assistant default, naming the next mode.
     const theme = () => page.evaluate(() => {
