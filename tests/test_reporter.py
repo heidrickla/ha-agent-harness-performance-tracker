@@ -1,6 +1,6 @@
 """The reporter, without Home Assistant: file selection, projections, identity, Codex.
 
-Loads tools/report_run.py by path, points its home, config and state at a
+Loads installer/report_run.py by path, points its home, config and state at a
 temporary tree, and builds each agent's files there.
 """
 
@@ -19,9 +19,14 @@ from tests.winposix import install_socketpair_escape
 install_socketpair_escape()
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-spec = importlib.util.spec_from_file_location(
-    "report_run", os.path.join(ROOT, "tools", "report_run.py")
+REPORTER = os.path.join(
+    ROOT,
+    "custom_components",
+    "agent_harness_performance_tracker",
+    "installer",
+    "report_run.py",
 )
+spec = importlib.util.spec_from_file_location("report_run", REPORTER)
 rr = importlib.util.module_from_spec(spec)
 sys.modules["report_run"] = rr
 spec.loader.exec_module(rr)
@@ -613,7 +618,7 @@ def test_a_hook_run_reads_the_payload_with_or_without_a_client_flag(tmp_path, fl
         "HARNESS_LEDGER_STATE": str(tmp_path / "state"),
     }
     res = subprocess.run(
-        [sys.executable, os.path.join(ROOT, "tools", "report_run.py"), *flags],
+        [sys.executable, REPORTER, *flags],
         input="not json",
         capture_output=True,
         text=True,

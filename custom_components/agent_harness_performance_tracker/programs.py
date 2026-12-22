@@ -1,7 +1,7 @@
 """The agent programs an entry can name, and where each keeps its harness.
 
 Automatic programs have a file profile and a reporting hook in
-tools/report_run.py. The suggested lists are the starting point for a manual
+installer/report_run.py. The suggested lists are the starting point for a manual
 list, taken from each program's documentation and checked on a real install;
 the person confirms it. Relative paths resolve against the project root on the
 agent's machine. Settings files that commonly hold API keys are left out of

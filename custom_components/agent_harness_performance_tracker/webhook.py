@@ -72,6 +72,11 @@ async def _handle(
         return web.json_response(
             {"error": "unknown webhook"}, status=HTTPStatus.NOT_FOUND
         )
+    return await async_answer(entry, request)
+
+
+async def async_answer(entry: TrackerConfigEntry, request: web.Request) -> web.Response:
+    """What a reporter gets for one agent, however it proved who it is."""
     if request.method == "GET":
         return web.json_response(settings_for(entry))
     try:

@@ -61,7 +61,7 @@
       "reconfigure_successful": "The agent was updated."
     },
     "create_entry": {
-      "default": "{agent} is set up. On the machine the agent runs on:\n\n1. Save [report_run.py]({reporter_url}) to any folder.\n2. In that folder, run:\n\n`python report_run.py --setup --webhook {webhook_url}`\n\nThe address in the command is this agent's only credential. It is also on this agent's Configure screen, which only administrators can open."
+      "default": "{agent} is set up. On the computer the agent runs on, paste this in a terminal (Linux or macOS):\n\n`{shell}`\n\nor this in PowerShell (Windows):\n\n`{powershell}`\n\nIt shows what it will change and asks first. It works once, for {minutes} minutes, and connects every agent program on that computer that has an agent here. For a new command or another computer, open Harness Performance in the sidebar, then Computers."
     }
   },
   "options": {
@@ -80,9 +80,9 @@
           "tolerance": "How far below the baseline's success rate the current version may sit before the gate reports a regression.",
           "retention": "Older runs are dropped once this many are stored.",
           "window": "The window gate compares the last this many runs with the this many before them, whatever harness versions they used.",
-          "local_only": "The webhook answers only requests from the local network. Turn it off for a reporter that posts through a remote URL, such as Home Assistant Cloud."
+          "local_only": "Runs are accepted only from the local network, by the webhook and from connected computers. Turn it off for a reporter that posts through a remote URL, such as Home Assistant Cloud."
         },
-        "description": "Webhook address, the reporter's credential. On the machine the agent runs on, save [report_run.py]({reporter_url}) and run, in that folder:\n\n`python report_run.py --setup --webhook {webhook_url}`\n\n{selection}",
+        "description": "Connect a computer on the Harness Performance page, under Computers.\n\nTo set a reporter up by hand instead, save [report_run.py]({reporter_url}) on the machine the agent runs on and run, in that folder:\n\n`python report_run.py --setup --webhook {webhook_url}`\n\nThe address in it is the credential of a reporter set up this way.\n\n{selection}",
         "sections": {
           "harness": {
             "name": "Harness files",

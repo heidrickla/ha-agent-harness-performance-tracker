@@ -16,7 +16,7 @@ import sys
 
 import pytest
 
-from tests.test_reporter import ROOT, keys, rr, write
+from tests.test_reporter import REPORTER, keys, rr, write
 
 URL = "https://ha.example.com:8123/api/webhook/x"
 
@@ -993,7 +993,7 @@ def test_cursor_hook_answers_json_even_on_bad_input(tmp_path):
     res = subprocess.run(
         [
             sys.executable,
-            os.path.join(ROOT, "tools", "report_run.py"),
+            REPORTER,
             "--hook",
             "cursor",
         ],
@@ -1025,7 +1025,7 @@ def test_a_hung_hook_stops_at_its_deadline(tmp_path):
     proc = subprocess.Popen(
         [
             sys.executable,
-            os.path.join(ROOT, "tools", "report_run.py"),
+            REPORTER,
             "--hook",
             "cursor",
         ],
@@ -1081,7 +1081,10 @@ def test_the_command_reports_for_the_one_agent_configured_or_asks():
 
 def settings_answer(program):
     body = {"agent": "a", "agent_program": program, "selection": "automatic"}
-    return lambda method, url, body_, insecure, timeout=30: (200, json.dumps(body))
+    return lambda method, url, body_, insecure, timeout=30, token=None: (
+        200,
+        json.dumps(body),
+    )
 
 
 def test_setup_registers_the_hook_for_an_automatic_program(home, monkeypatch, capsys):

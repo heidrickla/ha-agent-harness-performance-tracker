@@ -1,6 +1,6 @@
 """The reporter's harness report: once per version, a missing tool, the size caps.
 
-Loads tools/report_run.py by path and runs it against a stand-in for
+Loads installer/report_run.py by path and runs it against a stand-in for
 agentsafe-harness, a script that answers `check` and `candidates` with canned
 JSON and logs how it was called. Each rule has a test that fails without it.
 """
@@ -22,9 +22,14 @@ from tests.winposix import install_socketpair_escape
 install_socketpair_escape()
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-spec = importlib.util.spec_from_file_location(
-    "report_run_harness", os.path.join(ROOT, "tools", "report_run.py")
+REPORTER = os.path.join(
+    ROOT,
+    "custom_components",
+    "agent_harness_performance_tracker",
+    "installer",
+    "report_run.py",
 )
+spec = importlib.util.spec_from_file_location("report_run_harness", REPORTER)
 rr = importlib.util.module_from_spec(spec)
 sys.modules["report_run_harness"] = rr
 spec.loader.exec_module(rr)
@@ -447,7 +452,7 @@ def cli_env(tmp_path, monkeypatch):
     monkeypatch.setattr(rr, "CONFIG", str(config))
     sent: list[tuple[str, dict | None]] = []
 
-    def http(method, url, body, insecure, timeout=30):
+    def http(method, url, body, insecure, timeout=30, token=None):
         sent.append((method, body))
         return 200, "{}"
 

@@ -13,6 +13,9 @@ requires-python = ">=3.14"
 target-version = "py314"
 line-length = 88
 extend-exclude = ["custom_components/agent_harness_performance_tracker/brand"]
+# What a connected computer runs, under its own Python 3.10 or newer.
+[tool.ruff.per-file-target-version]
+"custom_components/*/installer/*.py" = "py310"
 
 [tool.ruff.lint]
 select = [
@@ -35,6 +38,12 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # Tests load modules by path before importing them, and assert on constants.
 "tests/*" = ["E402"]
+# The same text as ha-agent-memory's agent_memory/installer/settings.py.
+"custom_components/*/installer/settings.py" = ["E501"]
+
+[tool.coverage.run]
+# Served to computers and run there, so the tests start it as they do: a process.
+omit = ["custom_components/*/installer/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -63,6 +72,8 @@ asyncio_mode = "auto"
 # expressions and the like); a lower target makes mypy stop at HA's own
 # source before it reaches this integration.
 python_version = "3.14"
+# Served to computers and run there, never imported by Home Assistant.
+exclude = ["/installer/"]
 # Pinned so a Windows workstation run and the Linux CI run resolve the same
 # platform branches.
 platform = "linux"

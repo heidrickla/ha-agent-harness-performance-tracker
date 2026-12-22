@@ -3,9 +3,10 @@
 One entry per agent. The setup asks only for the agent program: the name
 defaults to the program's and waits in a collapsed section, and a program
 without automatic harness files gets its suggested list to confirm. The entry
-is created with a fresh webhook id, the only credential a reporter needs. Its
-address, in a ready setup command, is on the confirmation screen and on the
-options screen, which only administrators open. The options carry how the
+last screen shows the command that connects a computer, with a one-time code in
+it. The entry also gets a webhook id, the credential of a reporter set up by
+hand, whose address is on the options screen, which only administrators open. The
+options carry how the
 reporter picks the harness files, and show the files it picked for the last run.
 """
 
@@ -28,6 +29,7 @@ from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import slugify
 
+from . import connect
 from .const import (
     CONF_ADVANCED,
     CONF_AGENT,
@@ -349,6 +351,9 @@ class TrackerConfigFlow(ConfigFlow, domain=DOMAIN):
         await self.async_set_unique_id(slugify(self._name))
         self._abort_if_unique_id_configured()
         webhook_id = webhook.async_generate_id()
+        address = get_url(self.hass).rstrip("/")
+        code = connect.async_get(self.hass).codes.new(address, self._name)
+        commands = connect.connect_commands(address, code)
         return self.async_create_entry(
             title=self._name,
             data={
@@ -360,8 +365,9 @@ class TrackerConfigFlow(ConfigFlow, domain=DOMAIN):
             options={CONF_LOCAL_ONLY: _internal_url(self.hass), **options},
             description_placeholders={
                 "agent": self._name,
-                "webhook_url": webhook_url(self.hass, webhook_id),
-                "reporter_url": REPORTER_URL,
+                "shell": commands.shell,
+                "powershell": commands.powershell,
+                "minutes": str(connect.CODE_MINUTES),
             },
         )
 

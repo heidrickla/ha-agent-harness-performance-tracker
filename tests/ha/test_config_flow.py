@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +28,7 @@ from custom_components.agent_harness_performance_tracker.const import (
     CONF_WINDOW,
     DOMAIN,
     REPORTER_URL,
-    REPORTER_VERSION,
+    VERSION,
 )
 
 from .conftest import AGENT
@@ -78,12 +77,9 @@ async def test_the_first_screen_asks_only_for_the_program(
     assert [str(k) for k in advanced.schema.schema] == [CONF_AGENT]
 
 
-def test_reporter_bytes_match_the_published_artifact() -> None:
-    assert REPORTER_VERSION == "0.10.1"
-    reporter = Path(__file__).resolve().parents[2] / "tools" / "report_run.py"
-    assert sha256(reporter.read_bytes()).hexdigest() == (
-        "20d3273e9e35ddc43c0e29c2e5f354b998ca4ab87508f1acbf15d073406afc4a"
-    )
+def test_the_reporter_link_names_a_file_of_this_version() -> None:
+    _, _, path = REPORTER_URL.partition(f"/v{VERSION}/")
+    assert (Path(__file__).resolve().parents[2] / path).is_file()
 
 
 async def test_user_flow_creates_an_entry_with_a_webhook(hass: HomeAssistant) -> None:
@@ -98,13 +94,13 @@ async def test_user_flow_creates_an_entry_with_a_webhook(hass: HomeAssistant) ->
     assert result["data"][CONF_AGENT_PROGRAM] == "claude_code"
     webhook_id = result["data"][CONF_WEBHOOK_ID]
     assert len(webhook_id) > 20
-    # The address is shown here and on the options screen, nowhere else.
-    assert (
-        result["description_placeholders"]["webhook_url"]
-        == f"{LOCAL}/api/webhook/{webhook_id}"
+    # The command holds a one-time code and never the webhook address.
+    shown = result["description_placeholders"]
+    assert shown["shell"].startswith(f'curl -fsS "{LOCAL}/api/{DOMAIN}/connect?code=')
+    assert shown["powershell"].startswith(
+        f'irm "{LOCAL}/api/{DOMAIN}/connect.ps1?code='
     )
-    assert result["description_placeholders"]["reporter_url"] == REPORTER_URL
-    assert REPORTER_URL.endswith(f"/v{REPORTER_VERSION}/tools/report_run.py")
+    assert webhook_id not in str(shown)
     assert result["result"].unique_id == "claude_code"
     # A new agent's webhook answers only the local network.
     assert result["result"].options == {CONF_LOCAL_ONLY: True}
@@ -196,11 +192,7 @@ async def test_without_an_address_the_flow_says_where_and_checks_again(
         result["flow_id"], frontend_submission(result)
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    webhook_id = result["data"][CONF_WEBHOOK_ID]
-    assert (
-        result["description_placeholders"]["webhook_url"]
-        == f"{REMOTE}/api/webhook/{webhook_id}"
-    )
+    assert f'"{REMOTE}/api/{DOMAIN}/' in result["description_placeholders"]["shell"]
     # Only an internet address to show, so the webhook must answer it.
     assert result["result"].options == {CONF_LOCAL_ONLY: False}
 

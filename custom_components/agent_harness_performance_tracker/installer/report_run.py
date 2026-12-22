@@ -32,6 +32,7 @@ key once.
 
 CONFIG: ~/.config/ha-harness-tracker.json (0600), written by --setup:
     {"agents": {"claude_code": {"webhook_url": "...", "insecure": false}}}
+A computer connected from the Computers page has its own access in "token" there.
 The 0.3 layout (top-level webhook_url, harness, label) is still read.
 Optional "miss_record": the RCA record whose gap tags the session-start line counts
 (HARNESS_LEDGER_MISSES overrides it).
@@ -63,7 +64,7 @@ except ImportError:  # Python 3.10: TOML files are hashed byte for byte
     tomllib = None  # type: ignore[assignment]
 
 SCHEMA = 2
-UTC_ZONE = timezone.utc  # noqa: UP017 - datetime.UTC is 3.11; this runs on 3.10
+UTC_ZONE = timezone.utc
 HOME = os.path.expanduser("~")
 CONFIG = os.environ.get("HARNESS_LEDGER_CONFIG") or os.path.join(
     HOME, ".config", "ha-harness-tracker.json"
@@ -75,6 +76,7 @@ STATE_DIR = os.environ.get("HARNESS_LEDGER_STATE") or (
     else os.path.join(HOME, ".config", "ha-harness-tracker", "state")
 )
 INSTALL_DIR = os.path.join(HOME, ".config", "ha-harness-tracker")
+HOOK_PYTHON = sys.executable  # what the hooks run
 
 AUTOMATIC = (
     "claude_code",
@@ -1481,10 +1483,19 @@ def agent_config(cfg: dict, program: str) -> dict:
 
 
 def http(
-    method: str, url: str, body: dict | None, insecure: bool, timeout: float = 30
+    method: str,
+    url: str,
+    body: dict | None,
+    insecure: bool,
+    timeout: float = 30,
+    token: str | None = None,
 ) -> tuple[int, str]:
+    """`token` is this computer's own access, which the address of a connected
+    computer needs; a webhook address needs none."""
     data = json.dumps(body).encode() if body is not None else None
     headers = {"Content-Type": "application/json"} if data is not None else {}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(url, data=data, method=method, headers=headers)
     ctx = ssl._create_unverified_context() if insecure else None
     try:
@@ -1502,7 +1513,7 @@ def post(cfg: dict, run: dict) -> tuple[int, str]:
     url = cfg.get("webhook_url")
     if not url:
         return 0, "no webhook_url in " + CONFIG
-    return http("POST", url, run, bool(cfg.get("insecure")))
+    return http("POST", url, run, bool(cfg.get("insecure")), token=cfg.get("token"))
 
 
 def settings_path(program: str) -> str:
@@ -1514,7 +1525,9 @@ def fetch_settings(cfg: dict, program: str, timeout: float = 10) -> dict | None:
     url = cfg.get("webhook_url")
     if not url:
         return None
-    status, body = http("GET", url, None, bool(cfg.get("insecure")), timeout)
+    status, body = http(
+        "GET", url, None, bool(cfg.get("insecure")), timeout, cfg.get("token")
+    )
     if status != 200:
         return None
     doc = _read_json_bytes(body.encode())
@@ -3458,7 +3471,7 @@ def _install_copy() -> str:
 
 
 def _hook_command(script: str) -> str:
-    return f'"{sys.executable}" "{script}"'
+    return f'"{HOOK_PYTHON}" "{script}"'
 
 
 def _backup(path: str) -> str | None:
@@ -3575,7 +3588,7 @@ export const HaHarnessTracker = async ({ directory }) => ({
 
 
 def _hook_argv(script: str, program: str, event: str | None = None) -> list[str]:
-    return [sys.executable, script, "--hook", program] + ([event] if event else [])
+    return [HOOK_PYTHON, script, "--hook", program] + ([event] if event else [])
 
 
 def _ps_command(argv: list[str]) -> str:
@@ -3611,12 +3624,19 @@ def _write_doc(path: str, text: str) -> str | None:
     return backup
 
 
-def _own_file(path: str, text: str) -> tuple[str, int, str | None]:
-    """A file this tracker owns outright: replaced when it differs. A file named
-    after the tracker is its own; another name must carry the tracker's name inside."""
+def own_hook_file(program: str, script: str) -> tuple[str, str] | None:
+    """(path, text) of the hook file this tracker owns outright, for a program that
+    has one. A file named after the tracker is its own; another name must carry the
+    tracker's name inside."""
+    if program == "copilot_cli":
+        path, text = _copilot_file(script)
+    elif program == "cline":
+        path, text = _cline_file(script)
+    elif program in OPENCODE_FAMILY:
+        path, text = _opencode_file(script, program)
+    else:
+        return None
     old = _read(path)
-    if old == text.encode("utf-8"):
-        return path, 0, None
     named = TRACKER_NAME in os.path.basename(path)
     if (
         old is not None
@@ -3624,10 +3644,10 @@ def _own_file(path: str, text: str) -> tuple[str, int, str | None]:
         and TRACKER_NAME not in old.decode("utf-8", "replace")
     ):
         raise SystemExit(f"{path} exists and is not the tracker's; left unchanged")
-    return path, 1, _write_doc(path, text)
+    return path, text
 
 
-def _register_copilot(script: str) -> tuple[str, int, str | None]:
+def _copilot_file(script: str) -> tuple[str, str]:
     path = os.path.join(copilot_home(), "hooks", f"{TRACKER_NAME}.json")
     hooks = {
         event: [
@@ -3641,7 +3661,7 @@ def _register_copilot(script: str) -> tuple[str, int, str | None]:
         for event, timeout in COPILOT_HOOK_EVENTS
     }
     doc = {"version": 1, "hooks": hooks}
-    return _own_file(path, json.dumps(doc, indent=2) + "\n")
+    return path, json.dumps(doc, indent=2) + "\n"
 
 
 def _register_cursor(script: str) -> tuple[str, int, str | None]:
@@ -3666,11 +3686,8 @@ def _register_cursor(script: str) -> tuple[str, int, str | None]:
     return path, added, backup
 
 
-def _register_agy(script: str) -> tuple[str, int, str | None]:
-    path = os.path.join(HOME, ".gemini", "config", "hooks.json")
-    doc = _read_json(path, {})
-    if os.path.isfile(path) and not doc:
-        raise SystemExit(f"{path} is not a JSON object; left unchanged")
+def agy_group(script: str) -> dict:
+    """The tracker's own group in Antigravity's hooks file."""
     group: dict = {"enabled": True}
     for event, timeout in AGY_HOOK_EVENTS:
         argv = [_short_path(a) for a in _hook_argv(script, "antigravity", event)]
@@ -3681,6 +3698,15 @@ def _register_agy(script: str) -> tuple[str, int, str | None]:
         group[event] = [
             {"type": "command", "command": " ".join(argv), "timeout": timeout}
         ]
+    return group
+
+
+def _register_agy(script: str) -> tuple[str, int, str | None]:
+    path = os.path.join(HOME, ".gemini", "config", "hooks.json")
+    doc = _read_json(path, {})
+    if os.path.isfile(path) and not doc:
+        raise SystemExit(f"{path} is not a JSON object; left unchanged")
+    group = agy_group(script)
     if doc.get(TRACKER_NAME) == group:
         return path, 0, None
     doc[TRACKER_NAME] = group
@@ -3691,7 +3717,7 @@ def _register_agy(script: str) -> tuple[str, int, str | None]:
     )
 
 
-def _register_cline(script: str) -> tuple[str, int, str | None]:
+def _cline_file(script: str) -> tuple[str, str]:
     hooks_dir = os.path.join(cline_home(), "hooks")
     path = os.path.join(hooks_dir, "TaskComplete.js")
     others = [
@@ -3701,34 +3727,33 @@ def _register_cline(script: str) -> tuple[str, int, str | None]:
     ]
     if others:
         raise SystemExit(f"{hooks_dir} already has {others[0]}; left unchanged")
-    text = CLINE_SHIM.replace("PYTHON", json.dumps(sys.executable), 1).replace(
+    text = CLINE_SHIM.replace("PYTHON", json.dumps(HOOK_PYTHON), 1).replace(
         "SCRIPT", json.dumps(script), 1
     )
-    return _own_file(path, text)
+    return path, text
 
 
-def _register_opencode(script: str, program: str) -> tuple[str, int, str | None]:
+def _opencode_file(script: str, program: str) -> tuple[str, str]:
     path = os.path.join(opencode_config_dir(program), "plugins", f"{TRACKER_NAME}.js")
     text = (
-        OPENCODE_PLUGIN.replace("PYTHON", json.dumps(sys.executable), 1)
+        OPENCODE_PLUGIN.replace("PYTHON", json.dumps(HOOK_PYTHON), 1)
         .replace("SCRIPT", json.dumps(script), 1)
         .replace("PROGRAM", json.dumps(program), 1)
     )
-    return _own_file(path, text)
+    return path, text
 
 
 def register_hook(program: str, script: str) -> tuple[str, int, str | None]:
     """(file, events added, backup) after merging the hook into its config."""
-    if program == "copilot_cli":
-        return _register_copilot(script)
+    if own := own_hook_file(program, script):
+        path, text = own
+        if _read(path) == text.encode("utf-8"):
+            return path, 0, None
+        return path, 1, _write_doc(path, text)
     if program == "cursor":
         return _register_cursor(script)
     if program == "antigravity":
         return _register_agy(script)
-    if program == "cline":
-        return _register_cline(script)
-    if program in OPENCODE_FAMILY:
-        return _register_opencode(script, program)
     command = _hook_command(script)
     if program == "claude_code":
         path = os.path.join(claude_home(), "settings.json")
@@ -4135,6 +4160,7 @@ def cli_harness_report(args: argparse.Namespace, cfg: dict, program: str) -> int
     target = dict(agent_config(cfg, program))
     if args.webhook:
         target["webhook_url"] = args.webhook
+        target.pop("token", None)  # another address does not get this access
     if args.insecure:
         target["insecure"] = True
     line, code = harness_report(
@@ -4179,8 +4205,9 @@ def cli_amend(
     url = args.webhook or target.get("webhook_url")
     if not url:
         p.error("no webhook: run --setup, or give --webhook")
+    token = None if args.webhook else target.get("token")
     status, answer = http(
-        "POST", url, body, args.insecure or bool(target.get("insecure"))
+        "POST", url, body, args.insecure or bool(target.get("insecure")), token=token
     )
     print(f"{status} {answer.strip()[:300]}")
     return 0 if 200 <= status < 300 else 1
@@ -4314,7 +4341,10 @@ def cli(argv: list[str]) -> int:
     url = args.webhook or target.get("webhook_url")
     if not url:
         p.error("no webhook: run --setup, or give --webhook")
-    status, body = http("POST", url, run, args.insecure or bool(target.get("insecure")))
+    token = None if args.webhook else target.get("token")
+    status, body = http(
+        "POST", url, run, args.insecure or bool(target.get("insecure")), token=token
+    )
     print(f"{status} {body.strip()[:300]}")
     return 0 if 200 <= status < 300 else 1
 

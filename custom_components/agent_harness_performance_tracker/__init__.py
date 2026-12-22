@@ -15,7 +15,7 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from . import panel, services, views, webhook
+from . import connect, connect_views, panel, services, views, webhook
 from .const import CONF_AGENT_PROGRAM, CONF_RETENTION, DEFAULT_RETENTION, DOMAIN
 from .coordinator import TrackerConfigEntry, TrackerCoordinator, TrackerData
 from .programs import PROGRAM_OTHER
@@ -29,10 +29,12 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the actions, the dashboard data and the panel files here, once, so
-    they exist while an entry is unloaded."""
+    """Register the actions, the dashboard data, the addresses connected computers
+    use and the panel files here, once, so they exist while an entry is unloaded."""
     services.async_setup_services(hass)
     views.async_setup(hass)
+    await connect.async_setup(hass)
+    connect_views.async_setup(hass)
     await panel.async_setup_static(hass)
     return True
 
@@ -98,5 +100,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: TrackerConfigEntry) -> 
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: TrackerConfigEntry) -> None:
-    """Delete the run log with the entry."""
+    """Delete the run log with the entry, and the connected computers with the last."""
     await RunStore(hass, entry.entry_id, DEFAULT_RETENTION).async_remove()
+    if not hass.config_entries.async_entries(DOMAIN):
+        await connect.async_get(hass).computers.async_clear()

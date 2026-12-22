@@ -69,6 +69,10 @@ button:disabled{opacity:.55;cursor:default}
 .empty.big{padding:36px 12px}
 .tip{position:fixed;z-index:10;pointer-events:none;background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:.8rem;
 box-shadow:0 6px 18px rgba(0,0,0,.35);max-width:min(22rem,calc(100vw - 36px));white-space:pre-line}.tip b{display:block}.tip span{display:flex;gap:6px;align-items:center}
+.commandline{display:flex;gap:8px;margin:4px 0 12px}.commandline input{flex:1;min-width:0;font-family:var(--mono);font-size:var(--fs-sm)}
+.commandline input,.commandline button{padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--sunken);color:var(--text)}.commandline button{flex:none}
+.computers{width:100%;border-collapse:collapse;font-size:.9rem}.computers :is(th,td){text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.computers th{color:var(--muted);font-weight:400;font-size:.78rem}.computers td:last-child{text-align:right}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .err{border-color:var(--crit)}
 [data-theme=default] :is(.eyebrow,.eff .k){font-family:var(--sans);letter-spacing:0;text-transform:none}
@@ -86,6 +90,9 @@ const THEME_NAMES = { dark: "dark", light: "light", default: "Home Assistant def
 const THEME_LABELS = { dark: "Dark theme", light: "Light theme", default: "HA default" };
 const nextTheme = (mode) => THEMES[(THEMES.indexOf(mode) + 1) % THEMES.length];
 const API_PATH = "agent_harness_performance_tracker/dashboard";
+const COMPUTERS_PATH = "agent_harness_performance_tracker/computers";
+const PAGES = [["runs", "Performance"], ["computers", "Computers"]];
+const SYSTEMS = ["Linux or macOS", "Windows, in PowerShell"];
 const RANGES = [["all", "All history"], ["90d", "90 days"], ["30d", "30 days"]];
 const AGENT_COLORS = ["--s1", "--s2", "--s5", "--s6", "--s4", "--lime"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -473,6 +480,8 @@ class AgentHarnessPerformancePanel extends HTMLElement {
     this._range = "all";
     this._showVersions = false;
     this._agent = "all";
+    this._page = "runs";
+    this._computers = null;
     this._error = "";
     this._loading = false;
     this._seq = 0;
@@ -596,6 +605,11 @@ class AgentHarnessPerformancePanel extends HTMLElement {
     this._error = "";
     this._renderControls();
     try {
+      if (this._page === "computers") {
+        const computers = await this._hass.callApi("GET", COMPUTERS_PATH);
+        if (seq !== this._seq) return;
+        this._computers = computers;
+      }
       const data = await this._hass.callApi("GET", `${API_PATH}?range=${encodeURIComponent(this._range)}`);
       if (seq !== this._seq) return;
       this._data = data && Array.isArray(data.agents) ? data : { agents: [] };
@@ -619,7 +633,9 @@ class AgentHarnessPerformancePanel extends HTMLElement {
     const seg = (label, items, cur, pick) =>
       h("div", { class: "seg", role: "group", "aria-label": label }, items.map(([k, text, n]) =>
         h("button", { type: "button", "aria-pressed": String(cur === k), on: { click: () => pick(k) } }, text, n === undefined ? null : h("b", {}, int(n)))));
-    fill(this._controls,
+    const page = seg("Page", PAGES, this._page, (k) => { if (k !== this._page) this._open(k); });
+    if (this._page === "computers") fill(this._controls, page);
+    else fill(this._controls, page,
       seg("Time range", RANGES, this._range, (k) => { if (k !== this._range) { this._range = k; this.load(); } }),
       agents.length > 1 || this._agent !== "all"
         ? seg("Agent", [["all", "All agents", sum(agents, (a) => a.summary && a.summary.runs)], ...agents.map((a) => [a.entry_id, a.name, a.summary && a.summary.runs])], this._agent,
@@ -631,7 +647,7 @@ class AgentHarnessPerformancePanel extends HTMLElement {
       this._error ? h("span", { class: "chip err" }, h("i", { class: "dot", style: "background:var(--crit)" }), this._error) : null,
       this._loading ? h("span", { class: "chip" }, h("i", { class: "dot", style: "background:var(--warn)" }), "loading") : null,
       d && d.generated_at ? h("span", { class: "chip", text: `Updated ${stamp(d.generated_at, d.timezone)}${d.timezone ? " · " + d.timezone : ""}` }) : null,
-      d ? h("span", { class: "chip", text: "Retained history only" }) : null);
+      d && this._page === "runs" ? h("span", { class: "chip", text: "Retained history only" }) : null);
     this._refreshBtn.disabled = this._loading;
   }
 
@@ -641,9 +657,73 @@ class AgentHarnessPerformancePanel extends HTMLElement {
     return h("section", { class: "card" }, h("h2", {}, h("i", { "aria-hidden": "true" }), h("span", { text: title }), small ? h("small", { text: small }) : null), ...kids);
   }
 
+  _open(page) {
+    this._page = page;
+    this._renderControls();
+    this._renderBody();
+    this.load();
+  }
+
+  async _change(action, fields) {
+    try {
+      this._computers = await this._hass.callApi("POST", COMPUTERS_PATH, { action, ...fields });
+      this._error = "";
+    } catch (err) {
+      this._error = err?.body?.message || err?.message || "Request failed";
+    }
+    this._renderControls();
+    this._renderBody();
+  }
+
+  // The command in a field, so it can be selected by hand where copying is not allowed.
+  _command(label, text) {
+    const field = h("input", { type: "text", readonly: true, value: text, "aria-label": label, on: { focus: () => field.select() } });
+    const button = h("button", { type: "button", on: { click: () => {
+      field.select();
+      // navigator.clipboard is absent on a page served over plain http.
+      button.textContent = document.execCommand("copy") ? "Copied" : "Press Ctrl+C";
+    } } }, "Copy");
+    return h("div", {}, h("div", { class: "small muted", text: label }), h("div", { class: "commandline" }, field, button));
+  }
+
+  _renderComputers() {
+    const c = this._content, d = this._computers;
+    if (!d) { c.replaceChildren(this._empty(this._error ? "The computers could not be loaded" : "Loading the computers", true)); return; }
+    const old = this._address;
+    // A refresh must not take away what is being typed.
+    const typing = old && this.shadowRoot.activeElement === old;
+    const address = h("input", { type: "text", value: typing ? old.value : d.address, "aria-label": "Home Assistant's address on your network", placeholder: "http://ha.example.com:8123" });
+    const make = () => this._change("new", { address: address.value });
+    address.addEventListener("keydown", (e) => { if (e.key === "Enter") make(); });
+    this._address = address;
+    const zone = this._data && this._data.timezone;
+    const until = d.until ? new Date(d.until * 1000).toLocaleTimeString(undefined, { timeStyle: "short" }) : "";
+    const add = this._card("Connect a computer", null,
+      h("p", { text: d.connect
+        ? `Paste this on the computer. It shows what it will change and asks first. It works once, until ${until}.`
+        : "One command sets up the reporter and its hooks for every agent program on a computer that has an agent here. Get it, then paste it on that computer." }),
+      d.connect ? d.connect.map((text, i) => this._command(SYSTEMS[i], text)) : null,
+      h("div", { class: "small muted", text: "Home Assistant's address on your network" }),
+      h("div", { class: "commandline" }, address, h("button", { type: "button", "data-new-command": "", on: { click: make } }, d.connect ? "Get a new command" : "Get the command")));
+    const list = this._card("Computers", null,
+      d.computers.length
+        ? h("table", { class: "computers" }, h("thead", {}, h("tr", {}, ["Computer", "Connected", "Last seen", ""].map((text) => h("th", { text })))),
+          h("tbody", {}, d.computers.map((row) => h("tr", {}, h("td", { text: row.name }), h("td", { text: stamp(row.connected, zone) }), h("td", { text: stamp(row.seen, zone) || "never" }),
+            h("td", {}, h("button", { type: "button", "aria-label": `Disconnect ${row.name}`, on: { click: () => this._change("disconnect", { id: row.id }) } }, "Disconnect"))))))
+        : this._empty("No computer is connected with a command yet."),
+      h("p", { class: "small muted", text: "Disconnect ends that computer's access at once. No recorded run is deleted. An agent set up by hand with its webhook address is not listed." }));
+    const end = this._card("Disconnect on the computer", null,
+      h("p", { text: "This ends the computer's access and takes out of its settings exactly what was added." }),
+      d.disconnect.map((text, i) => this._command(SYSTEMS[i], text)));
+    for (const card of [add, list, end]) card.classList.add("wide");
+    c.replaceChildren(h("div", { class: "grid" }, add, list, end));
+    if (typing) address.focus();
+  }
+
   _renderBody() {
     this._unobserve();
     this.hideTip();
+    if (this._page === "computers") { this._renderComputers(); return; }
     const c = this._content;
     if (!this._data) { c.replaceChildren(this._empty(this._error ? "Performance data unavailable" : "Loading performance data", true)); return; }
     if (!this._data.agents.length) { c.replaceChildren(this._empty("No tracker entry is loaded. Add one under Settings, Devices & services.", true)); return; }
@@ -651,7 +731,8 @@ class AgentHarnessPerformancePanel extends HTMLElement {
     const total = sum(agents, (a) => a.summary && a.summary.runs);
     const gates = this._gates(agents);
     if (!total) {
-      c.replaceChildren(h("div", { class: "grid" }, gates, this._empty("No runs recorded in this range.", true)));
+      c.replaceChildren(h("div", { class: "grid" }, gates, this._empty("No runs recorded in this range.", true),
+        h("div", { class: "empty" }, h("button", { type: "button", on: { click: () => this._open("computers") } }, "Connect a computer"))));
       return;
     }
     const weeks = [...new Set(agents.flatMap((a) => (a.weekly || []).map((w) => w.week)))].sort();

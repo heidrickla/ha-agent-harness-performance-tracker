@@ -43,14 +43,19 @@ from custom_components.agent_harness_performance_tracker.schema import validate_
 from .conftest import WEBHOOK_ID, run
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+REPORTER = os.path.join(
+    ROOT,
+    "custom_components",
+    "agent_harness_performance_tracker",
+    "installer",
+    "report_run.py",
+)
 URL = f"/api/webhook/{WEBHOOK_ID}"
 OPEN = "open_harness_issues"
 RESOLVED = "resolved_harness_issues"
 TROUBLE = "top_tool_call_trouble"
 
-_spec = importlib.util.spec_from_file_location(
-    "report_run_for_ha", os.path.join(ROOT, "tools", "report_run.py")
-)
+_spec = importlib.util.spec_from_file_location("report_run_for_ha", REPORTER)
 reporter = importlib.util.module_from_spec(_spec)
 sys.modules["report_run_for_ha"] = reporter
 _spec.loader.exec_module(reporter)

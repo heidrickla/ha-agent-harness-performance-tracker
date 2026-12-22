@@ -8,11 +8,10 @@ DOMAIN: Final = "agent_harness_performance_tracker"
 NAME: Final = "Agent Harness Performance Tracker"
 MANUFACTURER: Final = "Lewis Heidrick"
 VERSION: Final = "0.10.5"
-# Setup links to the published reporter artifact, independent of dashboard patches.
-REPORTER_VERSION: Final = "0.10.1"
+# The reporter as released with this version, for a setup by hand.
 REPORTER_URL: Final = (
     "https://raw.githubusercontent.com/heidrickla/ha-agent-harness-performance-tracker/"
-    f"v{REPORTER_VERSION}/tools/report_run.py"
+    f"v{VERSION}/custom_components/{DOMAIN}/installer/report_run.py"
 )
 
 CONF_AGENT: Final = "agent"
