@@ -116,7 +116,8 @@ async def paste(
     socket_enabled: None,
 ) -> Runner:
     """Run a command as pasted, in a session with no terminal."""
-    assert await async_setup_component(hass, "http", {})
+    # Before the server starts: unlike Home Assistant's own, it takes no route later.
+    assert await async_setup_component(hass, DOMAIN, {})
     client = await hass_client_no_auth()
 
     async def run(command: str, yes: bool = True, **env: str) -> tuple[int, str]:
@@ -273,7 +274,8 @@ async def test_a_refusal_changes_nothing_and_keeps_the_code(
 
 
 @needs_sh
-async def test_a_failure_halfway_puts_everything_back(
+@pytest.mark.skipif(not os.getuid(), reason="root writes to any folder")
+async def test_a_file_that_cannot_be_written_puts_everything_back(
     hass: HomeAssistant, entries: list[ConfigEntry], home: Path, paste: Runner
 ) -> None:
     before = snapshot(home)
