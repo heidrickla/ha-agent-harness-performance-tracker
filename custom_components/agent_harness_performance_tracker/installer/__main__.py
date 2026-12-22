@@ -285,6 +285,7 @@ def load_record() -> dict:
     return {
         "files": {},
         "own": {},
+        "former": [],
         **settings.json_load(RECORD, settings.read(RECORD)),
     }
 
@@ -301,6 +302,33 @@ def save_record(record: dict) -> None:
 def drop_record() -> None:
     with contextlib.suppress(FileNotFoundError):
         os.remove(RECORD)
+
+
+def release(url: str, token: str) -> bool:
+    """End an access. One already ended is refused as unknown, which is as good."""
+    return call(url, None, token)[0] in (200, 401)
+
+
+def settle(record: dict) -> None:
+    """End the earlier accesses. One whose Home Assistant does not answer stays for
+    the next run."""
+    if record["former"]:
+        record["former"] = [f for f in record["former"] if not release(*f)]
+        save_record(record)
+
+
+def take_out(path: str, made: bool, changes: list[dict]) -> None:
+    """Undo these changes to a settings file, whatever else it holds by now."""
+    after = text = settings.read(path)
+    if after is None:
+        return
+    for before in reversed(changes):
+        change = Change(path, before["keys"], before["value"], before["hook"])
+        after = change.undo(after, before)
+    if made and not settings.json_load(path, after):
+        os.remove(os.path.realpath(path))
+    elif after != text:
+        settings.write(path, after, settings.mode_of(path) or 0o600)
 
 
 def drop_copies() -> None:
@@ -328,10 +356,8 @@ def connect(url: str, code: str) -> int:
     config_text = settings.read(rr.CONFIG)
     config = settings.json_load(rr.CONFIG, config_text)
     # Its access is for the Home Assistant that gave it and is sent to no other.
-    former = (record.get("url", ""), record.get("token", ""))
-    if former[0] != url:
-        record.pop("token", None)
-    agents, kept = agents_for(url, code, record.get("token", ""))
+    token = record.get("token", "") if record.get("url") == url else ""
+    agents, kept = agents_for(url, code, token)
     if not agents:
         raise Refused(
             "Home Assistant has no agent yet. Add one under Settings, Devices & "
@@ -375,12 +401,13 @@ def connect(url: str, code: str) -> int:
                 del edits[path]
         return edits, [(p, t) for p, t in files if settings.read(p) != t]
 
-    edits, files = todo(*plan(record.get("token", "") if kept else "x" * 43))
+    edits, files = todo(*plan(token if kept else "x" * 43))
     script = own_script()
     stale = settings.read(SCRIPT) != script.decode("utf-8")
     if not edits and not files and not stale:
         print("This computer is already connected, so nothing was changed.")
         report(chosen)
+        settle(record)
         return 0
     print(f"This connects your agents on this computer to {APP} at {url}.\n\nIt will:")
     for agent in chosen:
@@ -404,18 +431,20 @@ def connect(url: str, code: str) -> int:
     if not ask("Go ahead?"):
         print("Nothing was changed.")
         return 1
-    record["url"] = url
-    written: list[tuple[str, str | None, str]] = []
-    token, claimed = record.get("token", ""), False
+    # Each file written: (path, text before, text after, the changes in it).
+    written: list[tuple[str, str | None, str, list[dict]]] = []
+    claimed = False
 
-    def put(path: str, before: str | None, after: str, private: bool) -> None:
+    def put(
+        path: str, before: str | None, after: str, private: bool, *made: dict
+    ) -> None:
         if before is not None and path != SCRIPT:
             settings.back_up(path, LABEL)
         mode = 0o600 if private else settings.mode_of(path) or 0o644
         settings.write(path, after, mode)
         if private:
             rr.owner_only(path)
-        written.append((path, before, after))
+        written.append((path, before, after, list(made)))
 
     try:
         save_record(record)  # first: a record that cannot be kept must not use the code
@@ -424,7 +453,9 @@ def connect(url: str, code: str) -> int:
             if status != 200:
                 raise Refused(str(answer.get("error") or f"it answered {status}"))
             token, claimed = answer["token"], True
-            record.update(token=token, name=answer["name"])
+            if record.get("token"):
+                record["former"].append([record["url"], record["token"]])
+            record.update(url=url, token=token, name=answer["name"])
             edits, files = todo(*plan(token))
         record["own"].setdefault(SCRIPT, settings.read(SCRIPT))
         for path, _ in files:
@@ -439,25 +470,39 @@ def connect(url: str, code: str) -> int:
             known = record["files"].setdefault(
                 path, {"made": before is None, "changes": []}
             )
+            made = []
             for change in parts:
                 after = change.apply(text)
                 if after != text:
-                    note(known["changes"], change.before(text, after))
+                    made.append(change.before(text, after))
+                    note(known["changes"], dict(made[-1]))
                 text = after
             save_record(record)
-            put(path, before, text or "", path == rr.CONFIG)
+            put(path, before, text or "", path == rr.CONFIG, *made)
         report(chosen)
-        if former[1] and not kept:
-            call(former[0], None, former[1])
+        settle(record)
     except BaseException:
         if claimed:
-            call(url, None, token)
-        for path, before, after in reversed(written):
-            if settings.read(path) == after:
-                if before is None:
+            release(url, token)
+        left = []
+        for path, before, after, made in reversed(written):
+            try:
+                if settings.read(path) != after:  # its program has changed it since
+                    take_out(path, before is None, made)
+                elif before is None:
                     os.remove(path)
                 else:
                     settings.write(path, before, settings.mode_of(path) or 0o600)
+            except (OSError, Refused) as err:
+                left.append(str(err))
+        if left:
+            # The record stays, so the disconnect command can finish this.
+            print(
+                "It did not work, and not every change could be undone: "
+                f"{'; '.join(left)}. "
+                "Run the disconnect command from the Computers page."
+            )
+            raise
         if earlier is None:
             drop_record()
             drop_copies()
@@ -519,8 +564,9 @@ def report(chosen: list[dict]) -> None:
 
 def disconnect() -> int:
     record = load_record()
-    token = record.get("token", "")
-    if not token:
+    accesses = [*record["former"], [record.get("url", ""), record.get("token", "")]]
+    accesses = [access for access in accesses if access[1]]
+    if not accesses:
         print(
             f"This computer was not connected to {APP} with its command, so there is "
             "nothing to remove."
@@ -539,32 +585,22 @@ def disconnect() -> int:
         print("Nothing was changed.")
         return 1
     for path, known in record["files"].items():
-        text = settings.read(path)
-        if text is None:
-            continue
-        after = text
-        for before in reversed(known["changes"]):
-            change = Change(path, before["keys"], before["value"], before["hook"])
-            after = change.undo(after, before)
-        if known["made"] and not settings.json_load(path, after):
-            os.remove(os.path.realpath(path))
-        elif after != text:
-            settings.write(path, after, settings.mode_of(path) or 0o600)
+        take_out(path, known["made"], known["changes"])
     for path, before in record["own"].items():
         if before is not None:
             settings.write(path, before, settings.mode_of(path) or 0o644)
         elif settings.read(path) is not None:
             os.remove(path)
     drop_copies()
-    ended = call(record["url"], None, token)[0] in (200, 401)
+    unended = [url for url, token in accesses if not release(url, token)]
     drop_record()
     folders = [os.path.dirname(path) for path in record["own"]]
     for folder in [rr.STATE_DIR, *folders, rr.INSTALL_DIR]:
         with contextlib.suppress(OSError):  # when nothing is left in it
             os.rmdir(folder)
-    if not ended:
+    for url in unended:
         print(
-            f"{record['url']} did not answer, so also press Disconnect for this "
+            f"{url} did not answer, so also press Disconnect for this "
             "computer on its Computers page."
         )
     print(f"Done. The copies named *.before-{LABEL}-* are yours to keep or delete.")

@@ -473,7 +473,76 @@ async def test_access_goes_to_no_other_home_assistant(
     code, out = await paste(command(hass, paste))
     assert code == 0, out
     new = json.loads(record.read_text(encoding="utf-8"))
-    assert new["token"] != doc["token"] and new["url"] == paste.address  # type: ignore[attr-defined]
+    address = paste.address  # type: ignore[attr-defined]
+    assert new["token"] != doc["token"] and new["url"] == address
+    assert new["former"] == [["http://127.0.0.1:9", doc["token"]]], "did not answer"
+    assert len(connect.async_get(hass).computers.rows()) == 2
+    new["former"][0][0] = address
+    record.write_text(json.dumps(new), encoding="utf-8")
+    code, out = await paste(command(hass, paste))
+    assert code == 0 and "already connected" in out, out
+    assert len(connect.async_get(hass).computers.rows()) == 1
+    assert json.loads(record.read_text(encoding="utf-8"))["former"] == []
+
+
+@needs_sh
+async def test_a_run_stopped_before_the_answer_keeps_the_earlier_access(
+    hass: HomeAssistant,
+    entries: list[ConfigEntry],
+    home: Path,
+    paste: Runner,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    before = snapshot(home)
+    await paste(command(hass, paste))
+    record = home / ".config/ha-harness-tracker/computer.json"
+    doc = json.loads(record.read_text(encoding="utf-8"))
+    address, doc["url"] = doc["url"], "http://127.0.0.1:9"
+    record.write_text(json.dumps(doc), encoding="utf-8")
+    seen = {}
+
+    def check(code: str, peer: str, use: bool) -> str | None:
+        if not use:
+            return None
+        seen.update(json.loads(record.read_text(encoding="utf-8")))
+        return "stopped"
+
+    monkeypatch.setattr(connect.async_get(hass).codes, "check", check)
+    code, out = await paste(command(hass, paste))
+    assert code == 1 and "stopped" in out, out
+    assert (seen["url"], seen["token"]) == (doc["url"], doc["token"])
+    record.write_text(json.dumps({**seen, "url": address}), encoding="utf-8")
+    code, out = await paste(disconnect(paste))
+    assert code == 0 and snapshot(home) == before, out
+    assert connect.async_get(hass).computers.rows() == []
+
+
+@needs_sh
+async def test_a_failure_takes_the_hooks_out_of_a_file_changed_meanwhile(
+    hass: HomeAssistant,
+    entries: list[ConfigEntry],
+    home: Path,
+    paste: Runner,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = home / ".claude/settings.json"
+    before = snapshot(home)
+
+    async def refuse(self: Any, request: web.Request, entry_id: str) -> web.Response:
+        text = path.read_text(encoding="utf-8")
+        if '"new"' not in text:
+            path.write_text(text.replace("{", '{"new": 1,', 1), encoding="utf-8")
+        return web.json_response({"error": "no"}, status=401)
+
+    views = "custom_components.agent_harness_performance_tracker.connect_views"
+    monkeypatch.setattr(f"{views}.ReportView._answer", refuse)
+    code, out = await paste(command(hass, paste))
+    assert code == 1 and "the changes were undone" in out, out
+    after = snapshot(home)
+    changed = after.pop(".claude/settings.json")[0].decode()
+    was = before.pop(".claude/settings.json")[0].decode()
+    assert changed == was.replace("{", '{"new": 1,', 1)
+    assert after == before
 
 
 @needs_sh
