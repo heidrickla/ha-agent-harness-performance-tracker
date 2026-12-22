@@ -92,3 +92,19 @@ def test_a_refused_amendment_exits_nonzero(sent, monkeypatch, capsys):
     )
     assert rr.cli(["--amend", "x", "--outcome", "fail", "--reason", "why"]) == 1
     assert "unknown_task" in capsys.readouterr().out
+
+
+def test_a_connected_computers_access_is_only_sent_over_a_checked_connection(
+    monkeypatch,
+):
+    contexts = []
+
+    def urlopen(_request, timeout, context):
+        contexts.append(context)
+        raise OSError("no network in a test")
+
+    monkeypatch.setattr(rr.urllib.request, "urlopen", urlopen)
+    rr.http("POST", "https://ha.test/x", {}, True)
+    rr.http("POST", "https://ha.test/x", {}, True, token="t" * 43)
+    assert contexts[0].verify_mode == rr.ssl.CERT_NONE
+    assert contexts[1] is None  # Python's own default, which checks

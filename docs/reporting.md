@@ -132,7 +132,7 @@ python ~/.config/ha-harness-tracker/report_run.py --outcome pass --task-id hacs-
 | `--task-id`, `--task-class`, `--verified`, `--turns`, `--tool-calls`, `--duration SECONDS`, `--input-tokens`, `--output-tokens`, `--cost USD`, `--denials`, `--retries`, `--interventions`, `--notes`, `--model`, `--effort`, `--client-version` | The run fields above. |
 | `--run-key` | Idempotency key; a random one when absent. |
 | `--webhook URL` | Post here instead of the configured webhook. |
-| `--insecure` | Skip TLS verification, for a self-signed certificate. |
+| `--insecure` | Skip TLS verification, for a self-signed certificate on a computer set up by hand. A connected computer always checks it. |
 | `--dry-run` | Print the record and exit. |
 | `--harness-report` | Run `agentsafe-harness check` and `candidates --days 7` and post both with the harness version, once per version: the version last reported is kept in the state directory, per agent, and a version already sent prints one line and runs nothing. A missing `agentsafe-harness`, a command that fails or runs over its time, or a harness with no files prints one line and exits 0; a report is posted only when both commands answered. The payload holds the fields of the table above and nothing else: the top 50 findings, 10 families and 10 chains, each text cut to 300 characters. |
 | `--agentsafe-harness PATH` | With `--harness-report`: the program to run, default the one on the path. |

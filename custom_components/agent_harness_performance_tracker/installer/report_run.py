@@ -1498,13 +1498,14 @@ def http(
     token: str | None = None,
 ) -> tuple[int, str]:
     """`token` is this computer's own access, which the address of a connected
-    computer needs; a webhook address needs none."""
+    computer needs; a webhook address needs none. It is only sent over a checked
+    connection: `insecure` is for the webhook of a computer set up by hand."""
     data = json.dumps(body).encode() if body is not None else None
     headers = {"Content-Type": "application/json"} if data is not None else {}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(url, data=data, method=method, headers=headers)
-    ctx = ssl._create_unverified_context() if insecure else None
+    ctx = ssl._create_unverified_context() if insecure and not token else None
     try:
         with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
             return resp.status, resp.read().decode("utf-8", "replace")
