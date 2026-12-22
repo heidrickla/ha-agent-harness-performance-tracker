@@ -7,7 +7,7 @@ from typing import Final
 DOMAIN: Final = "agent_harness_performance_tracker"
 NAME: Final = "Agent Harness Performance Tracker"
 MANUFACTURER: Final = "Lewis Heidrick"
-VERSION: Final = "0.10.5"
+VERSION: Final = "0.11.0"
 # The reporter as released with this version, for a setup by hand.
 REPORTER_URL: Final = (
     "https://raw.githubusercontent.com/heidrickla/ha-agent-harness-performance-tracker/"

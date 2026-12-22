@@ -26,6 +26,8 @@ The options and the thresholds are under Configure on the agent's entry; Reconfi
 
 Paste the command from the setup's last screen, or from Harness Performance, Computers, on the computer. It fetches a small installer from Home Assistant, so it always matches the installed version, and needs Python 3.10 or newer on Linux and macOS. On Windows without Python it puts a copy from python.org, checked against its published hash, in `~/.config/ha-harness-tracker/python`, because the hooks need it afterwards.
 
+![The Computers page with the commands to connect a computer, the connected computers and the disconnect commands](images/computers.png)
+
 It connects each program that has run on the computer and has an agent in Home Assistant. When two agents use the same program it takes the one just set up or already used there, and otherwise asks. What it changes:
 
 | File | Change |

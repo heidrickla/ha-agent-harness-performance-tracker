@@ -2,15 +2,13 @@
 
 Record each run an AI coding agent reports, group the runs by the harness version they ran under (rules files, hooks, skills, settings, prompts), and see whether a harness change made the agent better or worse.
 
-![The Harness Performance dashboard comparing two agents: weekly pass rates, outcomes, harness trend, denials, effort and cost](docs/images/dashboard.png)
-
-The dashboard, built from example runs.
+![The Harness Performance dashboard comparing two agents: regression checks, weekly pass rates, verdicts, harness trend, denials, models, effort and cost](docs/images/dashboard.png)
 
 ## Install
 
 [![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=heidrickla&repository=ha-agent-harness-performance-tracker&category=integration)
 
-Open the repository in Marketplace or HACS, select Download, and restart Home Assistant when prompted.
+Open the repository in HACS, select Download, and restart Home Assistant when prompted.
 
 Manual install: copy `custom_components/agent_harness_performance_tracker` into `config/custom_components/` and restart Home Assistant.
 
@@ -45,8 +43,8 @@ The command works once, for ten minutes, and connects every program on that comp
 | Sensors | Window success rate, Window denials per 100 tool calls, Recurring denial classes | The last `window` runs, whatever versions they span |
 | Sensors | Open harness issues, Harness issues resolved by version, Top tool-call trouble | Findings of the harness checker |
 | Binary sensor | Harness regressed | On while either gate is failing; each gate raises a repair issue |
-| Sidebar page | Harness Performance, Computers | Connect and disconnect computers. Admin only |
-| Sidebar page | Harness Performance | Regression evidence, sample counts, and interactive charts with consistent colors for each agent. Effort and cost cards adapt to narrow screens. Admin only |
+| Sidebar page | Harness Performance, Performance | Regression checks with their evidence, and charts of pass rate, verdicts, verified share, denials, models, effort and cost, by agent and time range |
+| Sidebar page | Harness Performance, Computers | Connect a computer, see when each was last seen, and disconnect one |
 | Actions | `record_run`, `record_harness_report` | Record a run or a harness report |
 | Actions | `set_baseline`, `remove_runs`, `retag_runs`, `amend_run` | Pin a baseline, correct stored runs |
 | Actions | `verify_run`, `clear_run_verification` | Attach or clear an independent check for a specific outcome |
@@ -54,9 +52,9 @@ The command works once, for ten minutes, and connects every program on that comp
 
 The sidebar, dashboard API, history actions and evidence actions require an administrator. Recording runs and harness reports is open to every user. Diagnostics redact the webhook address and evidence text.
 
-Verification distinguishes human confirmation, checked evidence and self-reports. A CI check can verify the exact delivered commit, and a deployment check can verify a live target. See [reporting and verification](docs/reporting.md#verification).
+Verification keeps human confirmation, checked evidence and self-reports apart. A CI check can verify the exact delivered commit, and a deployment check a live target. See [reporting and verification](docs/reporting.md#verification).
 
-Regression comparisons match the same task, model and reasoning effort. A partial stays open until the task settles, and a later completion can correct the earlier ledger score while contributing one benchmark attempt. Denial rates use runs with observed denials and tool calls.
+Regression comparisons match the same task, model and reasoning effort. A partial stays open until a later run completes the task.
 
 ## Example
 

@@ -24,5 +24,5 @@ Issues and pull requests are welcome on GitHub. Open an issue first for a change
 | Commits | Conventional Commits: `type(scope): description`, imperative, lowercase, no trailing period. |
 | Branches | `main` is the last release and moves only when a release is published. Pull requests target `main`; accepted changes join the next release. |
 | Version | `manifest.json`, `const.VERSION` and `pyproject.toml` carry the same version. |
-| Dashboard screenshot | `docs/images/dashboard.png` is the 1280 px dark capture from `tools/verify_dashboard.mjs`, cropped above the fixture banner. |
+| Screenshots | `docs/images/dashboard.png` and `computers.png` are the panel at 1440 px in the dark theme, fed invented runs through `dashboard.agent_payload` as `tools/dashboard_fixture.py` does, and invented computers. |
 | Documentation | Design, build and use only: tables over prose, no version narration. |

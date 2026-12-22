@@ -12,7 +12,7 @@ The Open partials tile counts partial runs that lack a recorded later completion
 
 The page also charts verified results, denials, models, duration, tool calls, tokens and reported cost. Denial charts count reports that include both denials and tool calls. Weekly details show the counts behind the rate. Weeks begin on Monday in Home Assistant’s time zone, including empty intervening weeks. The oldest-to-newest change describes the recorded results and shows both sample sizes.
 
-The theme button cycles dark, light and Home Assistant default, which follows your Home Assistant theme; the panel remembers the choice and starts dark. The themes are the shared Airgap theme, vendored unchanged at version 1.3.1. Smooth chart curves pass through the plotted values without introducing extra peaks. The theme is scoped to the panel, so it does not restyle Home Assistant’s other pages. Data refreshes once a minute while the page is visible and whenever Refresh is pressed. The dashboard only reads the tracker’s retained runs and reports; it changes no run, setting or regression gate.
+The theme button cycles dark, light and Home Assistant default, which follows your Home Assistant theme; the panel remembers the choice and starts dark. Smooth chart curves pass through the plotted values without introducing extra peaks. The theme is scoped to the panel, so it does not restyle Home Assistant’s other pages. Data refreshes once a minute while the page is visible and whenever Refresh is pressed. The dashboard only reads the tracker’s retained runs and reports; it changes no run, setting or regression gate.
 
 ![The agent's sensors and activity after example runs](images/sensors.png)
 
