@@ -13,6 +13,10 @@ Issues and pull requests are welcome on GitHub. Open an issue first for a change
 | Offline HACS and hassfest checks | `python tools/validate_local.py` | Python 3.14 |
 | Dashboard in a browser | `node tools/verify_dashboard.mjs --python PATH --playwright PACKAGE_PATH --screenshots DIR` | Node, Playwright, Chrome |
 
+## What a connected computer runs
+
+`installer/` in the integration is served as one file, `/api/agent_harness_performance_tracker/connect.pyz`, and runs under the computer's own Python 3.10 or newer with the standard library only. Home Assistant never imports it. `report_run.py` there is the reporter, `__main__.py` connects and disconnects, and the two `bootstrap` scripts fetch and start it. `connect.py` and `connect_views.py` are Home Assistant's side. `tests/ha/test_connect.py` runs the pasted command in a home folder of its own. When you raise `WINDOWS_PYTHON`, take the hash from the release page on python.org.
+
 ## Conventions
 
 | Topic | Rule |

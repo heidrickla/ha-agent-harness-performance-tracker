@@ -14,38 +14,25 @@ Open the repository in Marketplace or HACS, select Download, and restart Home As
 
 Manual install: copy `custom_components/agent_harness_performance_tracker` into `config/custom_components/` and restart Home Assistant.
 
-Then add an agent:
+Then:
 
-[![Open your Home Assistant instance and start setting up Agent Harness Performance Tracker.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=agent_harness_performance_tracker)
+1. Add an agent: choose the program it runs in and press Submit. One entry per agent, with nothing to type.
+
+   [![Open your Home Assistant instance and start setting up Agent Harness Performance Tracker.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=agent_harness_performance_tracker)
+2. The last screen shows a command, one for Linux and macOS and one for PowerShell on Windows. Paste it on the computer the agent runs on.
+3. Read what it will change and press Enter. It registers the reporting hook, checks that Home Assistant accepts this computer and says so.
+4. Add the line it prints to the agent's rules file, so the agent ends its work with a verdict. In Codex, run `/hooks` once and trust the new hooks.
+
+The command works once, for ten minutes, and connects every program on that computer that has an agent in Home Assistant. For a new command or another computer, open Harness Performance in the sidebar, then Computers. That page also lists the connected computers with the time each was last seen, disconnects one, and has the command that takes everything out again.
 
 ## Requirements
 
 | Need | Detail |
 |---|---|
 | Agent program | Claude Code, Codex, Cursor, OpenCode, Google Antigravity, Cline, GitHub Copilot CLI, Kilo Code (hook or plugin); GitHub Copilot (VS Code), JetBrains Junie or any other (command) |
-| Reporter machine | Python 3.10 or newer, able to reach Home Assistant's webhook |
+| The agent's computer | Linux, macOS or Windows, able to reach Home Assistant. Linux and macOS need Python 3.10 or newer |
 | Home Assistant | 2026.3.0 or newer, with an address it knows for itself |
 | Dashboard | An administrator account |
-
-## Setup
-
-Add one entry per agent. Setup needs no typing.
-
-| Field | What to enter |
-|---|---|
-| Agent program | The program the agent runs in |
-| Agent name (Advanced) | Optional; defaults to the program's name |
-| Harness files | Shown for GitHub Copilot (VS Code), JetBrains Junie and Other only: the files that make up the harness, prefilled where the program documents them |
-
-The last screen shows a command with the agent's webhook address. Run it on the agent's machine with `report_run.py` (linked on the same screen):
-
-```bash
-python report_run.py --setup --webhook https://ha.example.com:8123/api/webhook/<id>
-```
-
-It stores the webhook, shows the harness files it selected, and registers the hook for programs that have one.
-
-Options (Configure): settled runs to confirm a harness version (10), regression tolerance in points (5), runs to keep (2000), runs per window (10), local network only, and the harness file selection. Reconfigure renames the agent or changes its program and keeps the webhook and the runs.
 
 ## What you get
 
@@ -58,6 +45,7 @@ Options (Configure): settled runs to confirm a harness version (10), regression 
 | Sensors | Window success rate, Window denials per 100 tool calls, Recurring denial classes | The last `window` runs, whatever versions they span |
 | Sensors | Open harness issues, Harness issues resolved by version, Top tool-call trouble | Findings of the harness checker |
 | Binary sensor | Harness regressed | On while either gate is failing; each gate raises a repair issue |
+| Sidebar page | Harness Performance, Computers | Connect and disconnect computers. Admin only |
 | Sidebar page | Harness Performance | Regression evidence, sample counts, and interactive charts with consistent colors for each agent. Effort and cost cards adapt to narrow screens. Admin only |
 | Actions | `record_run`, `record_harness_report` | Record a run or a harness report |
 | Actions | `set_baseline`, `remove_runs`, `retag_runs`, `amend_run` | Pin a baseline, correct stored runs |
@@ -72,19 +60,13 @@ Regression comparisons match the same task, model and reasoning effort. A partia
 
 ## Example
 
-After a piece of work, report one run:
-
-```bash
-python report_run.py --agent claude_code --outcome pass
-```
-
-The Runs sensor rises by one and Last run reads Pass. With the hook registered, the agent's closing `Verdict: pass verified task=<id>` line reports the run without the command.
+Ask the agent for a small piece of work. It ends with a line such as `Verdict: pass verified task=fix-login`, and the Runs sensor rises by one and Last run reads Pass with your next message, which can overrule it: `/fail` as the whole message records a fail.
 
 ## Documentation
 
 | Page | Covers |
 |---|---|
-| [Configuration](docs/configuration.md) | Setup detail, setting up an agent, every option, how the harness version is computed, removal |
+| [Configuration](docs/configuration.md) | Setup detail, connecting a computer, setting one up by hand, every option, how the harness version is computed, removal |
 | [Reporting runs](docs/reporting.md) | Run fields, the webhook, the harness report, the reporter's flags, the hook per program |
 | [Reference](docs/reference.md) | The dashboard, every figure with its attributes, actions, events |
 | [How it works](docs/how-it-works.md) | The version gate, the window gate, harness issues, use, design notes |

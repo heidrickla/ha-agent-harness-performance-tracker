@@ -1,6 +1,6 @@
 # Configuration
 
-Setup detail, setting up an agent, every option, how the harness version is computed, and removal.
+Setup detail, connecting a computer, setting one up by hand, every option, how the harness version is computed, and removal.
 
 ## Setup detail
 
@@ -8,9 +8,9 @@ One entry per agent. The setup asks for nothing to be typed:
 
 1. Add an agent: choose the agent program and press Submit. The agent is named after the program; the Advanced section takes a name of your own.
 2. Harness files, for GitHub Copilot (VS Code), JetBrains Junie and Other only: the list the program's documentation names is already filled in. Press Submit. Other starts empty, so enter the files there.
-3. The last screen shows a command with this agent's webhook address in it, and a link to `report_run.py`.
+3. The last screen shows the command that connects the computer the agent runs on.
 
-If Home Assistant knows no address for itself, the setup says so and links to the network settings, and Submit checks again. A new agent's webhook answers only the local network when the address shown is a local one, and any network when Home Assistant has only an internet address.
+If Home Assistant knows no address for itself, the setup says so and links to the network settings, and Submit checks again. A new agent answers only the local network when the address shown is a local one, and any network when Home Assistant has only an internet address.
 
 Without the buttons: HACS, the three-dot menu, Custom repositories, add `https://github.com/heidrickla/ha-agent-harness-performance-tracker` as an Integration, download Agent Harness Performance Tracker and restart; then Settings, Devices & services, Add integration, Agent Harness Performance Tracker. Manual install: copy `custom_components/agent_harness_performance_tracker` into `config/custom_components/` and restart.
 
@@ -20,15 +20,39 @@ Minimum Home Assistant version: 2026.3.0. The webhook and reporter detail is in 
 
 Setup asks only for the agent program.
 
-## Setting up an agent
+The options and the thresholds are under Configure on the agent's entry; Reconfigure renames the agent or changes its program and keeps the runs.
 
-On the machine the agent runs on, save `report_run.py` from the link on the setup's last screen (or take `tools/report_run.py` from this repository) and run, in that folder, the command the screen shows:
+## Connecting a computer
+
+Paste the command from the setup's last screen, or from Harness Performance, Computers, on the computer. It fetches a small installer from Home Assistant, so it always matches the installed version, and needs Python 3.10 or newer on Linux and macOS. On Windows without Python it puts a copy from python.org, checked against its published hash, in `~/.config/ha-harness-tracker/python`, because the hooks need it afterwards.
+
+It connects each program that has run on the computer and has an agent in Home Assistant. When two agents use the same program it takes the one just set up or already used there, and otherwise asks. What it changes:
+
+| File | Change |
+|---|---|
+| The program's hook file ([list](reporting.md#the-hook)) | The reporting hook is added. A hook set up by hand that still works is left as it is. |
+| `~/.config/ha-harness-tracker.json` | The address of each agent and this computer's own access, readable by you alone |
+| `~/.config/ha-harness-tracker/` | The reporter the hooks run, and `computer.json`, the record of what was changed |
+
+Everything else in those files stays as it was, and a copy named `*.before-harness-tracker-<time>` is kept beside each. A file that does not parse is refused and left alone. If a step fails, the changes made so far are undone.
+
+- The code in the command works once and for ten minutes, and a newer one replaces it. It is traded for a credential that belongs to that computer and is never shown. Home Assistant keeps only its hash.
+- Run the command again to repair a computer, update its reporter after an update here, or add a program. A computer that still has access keeps it, so an old command works for that.
+- Disconnect on the page ends a computer's access at once and leaves its files as they are. The disconnect command, on the computer, also takes out what was added, or puts back what was there before. Run it before you remove the integration.
+- Without a terminal to answer on, put `CONNECT_YES=1` before `sh`, or set `$env:CONNECT_YES = '1'` first in PowerShell. It answers yes.
+- With a certificate the computer does not trust, such as a self-signed one, the command stops before it changes anything. Set that computer up by hand.
+
+An agent whose Local network only option is on refuses a computer that reaches Home Assistant from outside.
+
+## Setting a computer up by hand
+
+On the machine the agent runs on, save `report_run.py` from the link on the agent's Configure screen and run, in that folder, the command the screen shows:
 
 ```bash
 python report_run.py --setup --webhook https://ha.example.com:8123/api/webhook/<id>
 ```
 
-The agent's Configure screen shows the same link and command later. Setup checks the address against Home Assistant, offers to trust a self-signed certificate, writes the local config, prints the harness files it selected for the current directory (`--cwd` names the project instead), and for a program with a hook offers to register it. It copies itself to `~/.config/ha-harness-tracker/report_run.py`, so the hook does not depend on where you saved it. Without `--webhook` it asks for the address.
+Setup checks the address against Home Assistant, offers to trust a self-signed certificate, writes the local config, prints the harness files it selected for the current directory (`--cwd` names the project instead), and for a program with a hook offers to register it. It copies itself to `~/.config/ha-harness-tracker/report_run.py`, so the hook does not depend on where you saved it. Without `--webhook` it asks for the address.
 
 | Agent program | Harness files | Runs reported by |
 |---|---|---|
@@ -56,7 +80,7 @@ A suggested list is taken from the agent's documentation and starts the options'
 | Regression tolerance (points) | options | 5 | Allowed drop below the baseline before the aggregate half fires. |
 | Runs to keep | options | 2000 | Older runs are dropped once this many are stored. |
 | Runs per window | options | 10 | Size of each half of the window gate, 3 to 100. |
-| Local network only | options | on for an agent whose setup showed a local address; off for one set up with an internet address only, and for an entry whose options do not hold the setting | The webhook answers only requests from the local network. Turn it off for a reporter that posts through a remote URL, such as Home Assistant Cloud. |
+| Local network only | options | on for an agent whose setup showed a local address; off for one set up with an internet address only, and for an entry whose options do not hold the setting | The agent accepts runs only from the local network. Turn it off for a reporter that posts through a remote URL, such as Home Assistant Cloud. |
 | Selection | options, Harness files | Automatic for a program with a file profile, else Manual | Automatic uses the program's file profile; Manual uses the list below. |
 | Harness files | setup (programs without a profile), options, Harness files | the program's suggested list | Files and folders on the agent's machine. Relative paths resolve against the project root (the git root of the working directory). |
 | Version label | options, Harness files | | Optional prefix for the computed version, such as a git branch. |
@@ -65,7 +89,7 @@ The options screen lists the files the reporter selected for the last run, with 
 
 Saving options reloads the entry and re-runs the gate against the stored runs. Reconfigure renames the agent or changes its program; the webhook and the runs stay.
 
-The webhook address is the reporter's only credential. It is on the setup's last screen and the agent's Configure screen, which only administrators can open; diagnostics redact it. Remove and re-add the agent to get a new one.
+The webhook address is the credential of a reporter set up by hand. It is on the agent's Configure screen, which only administrators can open; diagnostics redact it. Remove and re-add the agent to get a new one.
 
 ## The harness version
 
@@ -105,7 +129,7 @@ In a manual list, recognised settings files count by their harness keys as above
 
 ## Removing it
 
-Delete the entry under Settings, Devices & services. The device, its entities, the webhook and the run log are removed with it. On the agent's machine:
+Delete the entry under Settings, Devices & services. The device, its entities, the webhook and the run log are removed with it, and the access of every connected computer with the last agent. On a computer connected with the command, run the disconnect command from the Computers page first. On one set up by hand:
 
 | Program | Remove |
 |---|---|

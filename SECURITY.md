@@ -1,6 +1,6 @@
 # Security
 
-Agent Harness Performance Tracker receives run records through a Home Assistant action and a webhook, keeps them in Home Assistant's own storage and derives figures from them. It contacts no service. Its attack surface is the webhook, what it puts in a diagnostics download, and what a reporter can make it store.
+Agent Harness Performance Tracker receives run records through a Home Assistant action and a webhook, keeps them in Home Assistant's own storage and derives figures from them. It contacts no service. Its attack surface is the webhook, the addresses that connect a computer, what it puts in a diagnostics download, and what a reporter can make it store.
 
 ## Reporting a vulnerability
 
@@ -12,7 +12,9 @@ Include the integration version from `manifest.json`, the Home Assistant version
 
 | Case | Why |
 |---|---|
-| The webhook id reaching an entity attribute, a log line, an event or a diagnostics download | The id is the reporter's only credential. It is shown on the confirmation screen and on the agent's Configure screen, which only administrators can open, and `diagnostics.py` redacts it. |
+| The webhook id reaching an entity attribute, a log line, an event or a diagnostics download | The id is the credential of a reporter set up by hand. It is shown on the agent's Configure screen, which only administrators can open, and `diagnostics.py` redacts it. |
+| A one-time code that works twice, after ten minutes or after a newer one, or a connected computer's credential on a page, in a log, on a command line or in storage | The code is all that a pasted command holds. The credential is answered once, to the installer; Home Assistant keeps its hash, and ending one computer's access ends that credential alone. |
+| The connect command changing a settings file beyond its own entries, or overwriting one that does not parse | The files belong to other programs. |
 | A run's `notes` reaching a diagnostics download unredacted | Notes are free text a reporter may fill with anything, and a download is routinely pasted into a public issue. |
 | A crafted webhook body driving the handler or the coordinator into an unhandled exception | A bad body has to be refused with a 400 naming the field, not take the event loop with it. |
 | The webhook accepting a method other than GET and POST, or a POST body that is not an object | Both are refused before validation. GET answers the agent's settings (name, program, file list, label), never a run or a credential. |

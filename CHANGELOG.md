@@ -4,6 +4,14 @@ Newest first, in the style of [Keep a Changelog](https://keepachangelog.com/en/1
 
 ## [Unreleased]
 
+### Added
+
+- Connect a computer with one pasted command. The setup's last screen and the new Computers page show it for Linux, macOS and Windows. It shows what it will change, asks, registers the hooks of every program there that has an agent, and checks the connection. Each computer has access of its own, is listed with the time it was last seen and can be disconnected alone. A disconnect command takes out exactly what was added. Computers set up by hand keep working.
+
+### Changed
+
+- The reporter is now `custom_components/agent_harness_performance_tracker/installer/report_run.py`, so the integration can serve the version it was released with. It was `tools/report_run.py`.
+
 ### Fixed
 
 - Keep focus on the same chart point when resizing, and keep dismissed details closed until the next interaction.

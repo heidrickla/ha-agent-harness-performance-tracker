@@ -18,6 +18,10 @@ The theme button cycles dark, light and Home Assistant default, which follows yo
 
 The figures after 24 example runs across two harness versions.
 
+## Computers
+
+The Computers page makes the command that connects a computer, lists the connected computers with the time each was last seen, and ends one's access. See [Connecting a computer](configuration.md#connecting-a-computer). A computer set up by hand with a webhook address is not listed.
+
 ## What it measures
 
 Each run is one unit of work the agent finished. The reporter says which harness version it ran under and how it went; the integration does the rest.

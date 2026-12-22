@@ -112,10 +112,10 @@ The action `record_harness_report` takes `config_entry_id` and the same fields w
 
 ### The reporter
 
-`tools/report_run.py`, standard library only, Python 3.10 or later; TOML settings are parsed from 3.11.
+`report_run.py`, standard library only, Python 3.10 or later; TOML settings are parsed from 3.11.
 
 ```bash
-python tools/report_run.py --outcome pass --task-id hacs-audit
+python ~/.config/ha-harness-tracker/report_run.py --outcome pass --task-id hacs-audit
 ```
 
 | Flag | Meaning |
@@ -142,7 +142,7 @@ Exit 0 means recorded, 1 refused by Home Assistant, 2 bad arguments. The hook ne
 
 ### The hook
 
-`report_run.py` is also the hook. `--setup` registers it for the program the entry names:
+`report_run.py` is also the hook. Connecting a computer registers it for each program there, and `--setup` for the program the entry names:
 
 | Program | Registered in | Events | Transcript read |
 |---|---|---|---|
@@ -187,7 +187,7 @@ The task id is `<directory>:<class>`, class being `publish` if the span pushed (
 
 In Claude Code the bare words `pass`, `fail`, `partial` work as whole prompts with no slash; `/pass` and the others as custom commands need a skill or command of that name, whose only job is to acknowledge the hook's line. A verdict delivered on both prompt events posts once.
 
-The local config lives outside every clone at `~/.config/ha-harness-tracker.json`, written by `--setup` readable by you alone (mode 0600; on Windows an ACL naming only you), because the webhook address is the credential:
+The local config lives outside every clone at `~/.config/ha-harness-tracker.json`, written readable by you alone (mode 0600; on Windows an ACL naming only you), because it holds the credential: the webhook address after `--setup`, or on a connected computer an address under `/api/agent_harness_performance_tracker/report/` with that computer's access in `token`:
 
 ```json
 {
