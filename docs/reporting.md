@@ -187,7 +187,7 @@ The task id is `<directory>:<class>`, class being `publish` if the span pushed (
 
 In Claude Code the bare words `pass`, `fail`, `partial` work as whole prompts with no slash; `/pass` and the others as custom commands need a skill or command of that name, whose only job is to acknowledge the hook's line. A verdict delivered on both prompt events posts once.
 
-The local config lives outside every clone at `~/.config/ha-harness-tracker.json`, written readable by you alone (mode 0600; on Windows an ACL naming only you), because it holds the credential: the webhook address after `--setup`, or on a connected computer an address under `/api/agent_harness_performance_tracker/report/` with that computer's access in `token`:
+The local config lives outside every clone at `~/.config/ha-harness-tracker.json`, written readable by you alone (mode 0600; on Windows an ACL naming only you), because it holds the credential: the webhook address after `--setup`, or, under `connected`, a connected computer's own address and access, which come first:
 
 ```json
 {

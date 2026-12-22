@@ -109,7 +109,8 @@ class ScriptView(HomeAssistantView):
         files = await request.app[KEY_HASS].async_add_executor_job(connect.files)
         text = connect.script(
             files.powershell if self._windows else files.shell,
-            f"{request.scheme}://{request.host}",
+            # A proxy in front may not say that it speaks https, so the command does.
+            f"{'https' if 'https' in request.query else 'http'}://{request.host}",
             self._action,
             code,
         )
@@ -132,25 +133,28 @@ CODE = vol.All(str, vol.Match(rf"^{connect.CODE_RE.pattern}$"))
 
 
 class AgentsView(HomeAssistantView):
-    """POST a code, which stays usable, or a computer's credential: the agents it
-    can report as, for the installer to show before it asks."""
+    """POST a code, which stays usable, with the credential of a computer that has
+    one: the agents it can report as, for the installer to show before it asks."""
 
     url = f"{connect.CONNECT_URL}/agents"
     name = f"api:{DOMAIN}:connect:agents"
     requires_auth = False
 
-    @RequestDataValidator(vol.Schema({vol.Optional("code"): CODE}), allow_empty=True)
+    @RequestDataValidator(vol.Schema({vol.Required("code"): CODE}))
     async def post(self, request: web.Request, data: dict[str, Any]) -> web.Response:
         hass = request.app[KEY_HASS]
         shared = connect.async_get(hass)
-        if "code" in data:
-            refused = shared.codes.check(data["code"], request.remote or "", use=False)
-        else:
-            known = shared.computers.identify(request.headers.get("Authorization"))
-            refused = None if known else UNKNOWN
-        if refused:
+        code = data["code"]
+        known = shared.computers.identify(request.headers.get("Authorization"))
+        if known is None and (
+            refused := shared.codes.check(code, request.remote or "", use=False)
+        ):
             return self.json({"error": refused}, HTTPStatus.FORBIDDEN)
-        return self.json({"agents": _agents(hass, shared.codes.agent)})
+        # An old command repairs a computer and moves it to no other agent.
+        preferred = shared.codes.agent if shared.codes.is_out(code) else ""
+        return self.json(
+            {"agents": _agents(hass, preferred), "connected": known is not None}
+        )
 
 
 class ClaimView(HomeAssistantView):

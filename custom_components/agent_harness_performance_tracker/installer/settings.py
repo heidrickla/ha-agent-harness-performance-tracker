@@ -120,6 +120,14 @@ def _indent(text: str, at: int) -> str | None:
     return lead if line and not lead.strip() else None
 
 
+def _dump(value: object, indent: str | None, eol: str) -> str:
+    """The value as text; half a character pair, which UTF-8 cannot hold, stays an escape."""
+    text = json.dumps(value, ensure_ascii=False, indent=indent)
+    if any("\ud800" <= c <= "\udfff" for c in text):
+        text = json.dumps(value, indent=indent)
+    return text.replace("\n", eol)
+
+
 def _find(
     text: str, keys: list[str]
 ) -> tuple[int, list[tuple[str, int, int, int]], int, int]:
@@ -180,9 +188,7 @@ def json_set(path: str, text: str | None, keys: list[str], value: object) -> str
     )
     for key in reversed(keys[found + 1 :]):  # objects that are not there yet
         value = {key: value}
-    dumped = json.dumps(
-        value, ensure_ascii=False, indent=None if lead is None else unit
-    ).replace("\n", eol + (lead or ""))
+    dumped = _dump(value, None if lead is None else unit, eol + (lead or ""))
     if found == len(keys):
         start, stop = next((m[2], m[3]) for m in members if m[0] == keys[-1])
         after = body[:start] + dumped + body[stop:]
@@ -202,6 +208,28 @@ def json_set(path: str, text: str | None, keys: list[str], value: object) -> str
                 body[: at + 1] + eol + str(lead) + member + eol + outer + body[close:]
             )
     if json_load(path, after) != want:
+        raise Refused(f"{path} is laid out in a way this cannot change safely")
+    return after
+
+
+def json_append(path: str, text: str, keys: list[str], item: object) -> str:
+    """The text with `item` at the end of the list at `keys`, which holds one or more."""
+    before = json_load(path, text)
+    start = next(m[2] for m in _find(text, keys)[1] if m[0] == keys[-1])
+    first = i = _SPACE.match(text, start + 1).end()
+    while True:
+        stop = _DECODER.raw_decode(text, i)[1]
+        i = _SPACE.match(text, stop).end()
+        if text[i] == "]":
+            break
+        i = _SPACE.match(text, i + 1).end()
+    lead, outer = _indent(text, first), _indent(text, i) or ""
+    unit = lead[len(outer) :] if lead and lead.startswith(outer) else ""
+    eol = newline(text) + (lead or "")
+    gap = " " if lead is None else eol
+    dumped = _dump(item, None if lead is None else unit or "  ", eol)
+    after = f"{text[:stop]},{gap}{dumped}{text[stop:]}"
+    if json_load(path, after) != _with(before, keys, [*at(before, keys), item]):
         raise Refused(f"{path} is laid out in a way this cannot change safely")
     return after
 

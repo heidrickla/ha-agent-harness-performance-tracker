@@ -58,13 +58,16 @@ def is_ours(command: object) -> bool:
     return isinstance(command, str) and "report_run.py" in command
 
 
-def is_broken(command: str) -> bool:
-    """Whether the hook names a Python or a script that is no longer there."""
+def runs_here(command: str) -> bool:
+    """Whether the hook runs the reporter kept here, with a Python that is there.
+    Another copy of the reporter may be too old to know this computer's access."""
     try:
         words = shlex.split(command)
     except ValueError:
-        return True
-    return any(os.path.isabs(w) and not os.path.exists(w) for w in words)
+        return False
+    return SCRIPT in words and all(
+        os.path.exists(w) for w in words if os.path.isabs(w) and w != SCRIPT
+    )
 
 
 def commands_of(entry: object) -> list[object]:
@@ -114,8 +117,12 @@ class Change:
             if not isinstance(now, list):
                 raise Refused(f"{self.path} has {'.'.join(self.keys)} that is no list")
             mine = [c for e in now for c in commands_of(e) if is_ours(c)]
-            if mine and not any(is_broken(str(c)) for c in mine):
+            if mine and all(runs_here(str(c)) for c in mine):
                 return text or ""
+            if now and not mine:
+                return settings.json_append(
+                    self.path, text or "", self.keys, self.value
+                )
             value = [*without(now, is_ours), self.value]
         return settings.json_set(self.path, text, self.keys, value)
 
@@ -211,16 +218,12 @@ def body_path(body: dict | None) -> str:
 
 def agents_for(url: str, code: str, token: str) -> tuple[list[dict], bool]:
     """(the agents Home Assistant has, whether this computer's access still works)."""
-    if token:
-        status, answer = call(url, {}, token)
-        if status == 200:
-            return answer["agents"], True
-        if status == 0:
-            raise Refused(f"Home Assistant did not answer at {url}: {answer['error']}")
-    status, answer = call(url, {"code": code})
+    status, answer = call(url, {"code": code}, token)
+    if status == 0:
+        raise Refused(f"Home Assistant did not answer at {url}: {answer['error']}")
     if status != 200:
         raise Refused(str(answer.get("error") or f"Home Assistant answered {status}"))
-    return answer["agents"], False
+    return answer["agents"], bool(answer["connected"])
 
 
 def ask(question: str) -> bool:
@@ -257,8 +260,8 @@ def choose(agents: list[dict], config: dict, url: str) -> list[dict]:
 
 def current(options: list[dict], config: dict, program: str) -> dict | None:
     """The agent this computer already reports as."""
-    own = settings.at(config, ["agents", program])
-    if not isinstance(own, dict) or not own.get("webhook_url"):
+    own = rr.agent_config(config, program)
+    if not own.get("webhook_url"):
         return None
     for agent in options:
         if own["webhook_url"].endswith(f"/report/{agent['id']}"):
@@ -300,6 +303,14 @@ def drop_record() -> None:
         os.remove(RECORD)
 
 
+def drop_copies() -> None:
+    """The copies of Home Assistant's settings the reporter keeps."""
+    with contextlib.suppress(OSError):
+        for name in os.listdir(rr.STATE_DIR):
+            if name.startswith("settings-") and name.endswith(".json"):
+                os.remove(os.path.join(rr.STATE_DIR, name))
+
+
 # ------------------------------------------------------------------------ the run
 def own_script() -> bytes:
     """The reporter in this bundle, which the hooks run."""
@@ -316,6 +327,10 @@ def connect(url: str, code: str) -> int:
     record = load_record()
     config_text = settings.read(rr.CONFIG)
     config = settings.json_load(rr.CONFIG, config_text)
+    # Its access is for the Home Assistant that gave it and is sent to no other.
+    former = (record.get("url", ""), record.get("token", ""))
+    if former[0] != url:
+        record.pop("token", None)
     agents, kept = agents_for(url, code, record.get("token", ""))
     if not agents:
         raise Refused(
@@ -339,7 +354,7 @@ def connect(url: str, code: str) -> int:
                 "token": token,
                 "insecure": False,
             }
-            changes.append(Change(rr.CONFIG, ("agents", agent["program"]), entry))
+            changes.append(Change(rr.CONFIG, ("connected", agent["program"]), entry))
             changes += hook_changes(agent["program"])
             if own := own_file(agent["program"]):
                 files.append(own)
@@ -432,7 +447,9 @@ def connect(url: str, code: str) -> int:
             save_record(record)
             put(path, before, text or "", path == rr.CONFIG)
         report(chosen)
-    except (Refused, OSError, KeyboardInterrupt):
+        if former[1] and not kept:
+            call(former[0], None, former[1])
+    except BaseException:
         if claimed:
             call(url, None, token)
         for path, before, after in reversed(written):
@@ -443,6 +460,7 @@ def connect(url: str, code: str) -> int:
                     settings.write(path, before, settings.mode_of(path) or 0o600)
         if earlier is None:
             drop_record()
+            drop_copies()
         else:
             save_private(RECORD, earlier)
         if written:
@@ -499,7 +517,7 @@ def report(chosen: list[dict]) -> None:
         print(f"  {named(program)}: connected, reports as {agent['name']}")
 
 
-def disconnect(url: str) -> int:
+def disconnect() -> int:
     record = load_record()
     token = record.get("token", "")
     if not token:
@@ -537,11 +555,8 @@ def disconnect(url: str) -> int:
             settings.write(path, before, settings.mode_of(path) or 0o644)
         elif settings.read(path) is not None:
             os.remove(path)
-    with contextlib.suppress(OSError):  # the copies of Home Assistant's settings
-        for name in os.listdir(rr.STATE_DIR):
-            if name.startswith("settings-") and name.endswith(".json"):
-                os.remove(os.path.join(rr.STATE_DIR, name))
-    ended = call(url, None, token)[0] in (200, 401)
+    drop_copies()
+    ended = call(record["url"], None, token)[0] in (200, 401)
     drop_record()
     folders = [os.path.dirname(path) for path in record["own"]]
     for folder in [rr.STATE_DIR, *folders, rr.INSTALL_DIR]:
@@ -549,7 +564,7 @@ def disconnect(url: str) -> int:
             os.rmdir(folder)
     if not ended:
         print(
-            "Home Assistant did not answer, so also press Disconnect for this "
+            f"{record['url']} did not answer, so also press Disconnect for this "
             "computer on its Computers page."
         )
     print(f"Done. The copies named *.before-{LABEL}-* are yours to keep or delete.")
@@ -566,7 +581,7 @@ def main(argv: list[str]) -> int:
         if len(argv) == 3 and argv[0] == "connect":
             return connect(argv[1], argv[2])
         if len(argv) == 2 and argv[0] == "disconnect":
-            return disconnect(argv[1])
+            return disconnect()
         print(__doc__)
         return 2
     except Refused as err:

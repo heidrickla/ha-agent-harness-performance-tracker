@@ -30,7 +30,7 @@ It connects each program that has run on the computer and has an agent in Home A
 
 | File | Change |
 |---|---|
-| The program's hook file ([list](reporting.md#the-hook)) | The reporting hook is added. A hook set up by hand that still works is left as it is. |
+| The program's hook file ([list](reporting.md#the-hook)) | The reporting hook is added. A hook set up by hand with `--setup` is left as it is; one that runs another copy of the reporter is replaced until you disconnect. |
 | `~/.config/ha-harness-tracker.json` | The address of each agent and this computer's own access, readable by you alone |
 | `~/.config/ha-harness-tracker/` | The reporter the hooks run, and `computer.json`, the record of what was changed |
 

@@ -82,6 +82,13 @@ class Codes:
             return self._code, self._until
         return None
 
+    def is_out(self, code: str) -> bool:
+        """Whether this is the code, still unused."""
+        current = self.current()
+        return current is not None and hmac.compare_digest(
+            current[0].encode(), code.encode()
+        )
+
     def check(self, code: str, peer: str, use: bool) -> str | None:
         """Why the code is refused, or None when it is right; `use` ends it. A
         guesser is held up alone, so nobody else can keep a right code from
@@ -92,9 +99,7 @@ class Codes:
         )
         if recent >= WRONG_LIMIT:
             return "Too many wrong codes. Wait a minute, then run the command again"
-        if (current := self.current()) and hmac.compare_digest(
-            current[0].encode(), code.encode()
-        ):
+        if self.is_out(code):
             if use:
                 self._code = ""
             return None
@@ -271,15 +276,21 @@ class Commands:
     powershell: str
 
 
+def _https(address: str, separator: str) -> str:
+    return f"{separator}https" if address.startswith("https:") else ""
+
+
 def connect_commands(address: str, code: str) -> Commands:
+    query = f"?code={code}{_https(address, '&')}"
     return Commands(
-        f'curl -fsS "{address}{CONNECT_URL}?code={code}" | sh',
-        f'irm "{address}{CONNECT_URL}.ps1?code={code}" | iex',
+        f'curl -fsS "{address}{CONNECT_URL}{query}" | sh',
+        f'irm "{address}{CONNECT_URL}.ps1{query}" | iex',
     )
 
 
 def disconnect_commands(address: str) -> Commands:
+    query = _https(address, "?")
     return Commands(
-        f'curl -fsS "{address}{DISCONNECT_URL}" | sh',
-        f'irm "{address}{DISCONNECT_URL}.ps1" | iex',
+        f'curl -fsS "{address}{DISCONNECT_URL}{query}" | sh',
+        f'irm "{address}{DISCONNECT_URL}.ps1{query}" | iex',
     )

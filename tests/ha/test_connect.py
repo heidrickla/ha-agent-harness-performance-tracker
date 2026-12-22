@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from aiohttp import web
 from homeassistant.auth.models import User
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -175,7 +176,7 @@ async def test_one_command_connects_every_agent_and_another_takes_exactly_that_o
     code, out = await paste(command(hass, paste))
     assert code == 0, out
     assert "Claude Code: connected" in out and "Codex: connected" in out
-    agents = config(home)["agents"]
+    agents = config(home)["connected"]
     token = agents["codex"]["token"]
     assert token not in out and agents["claude_code"]["token"] == token
     assert (home / ".config/ha-harness-tracker.json").stat().st_mode & 0o777 == 0o600
@@ -301,7 +302,8 @@ async def test_a_setup_made_by_hand_keeps_its_hooks_and_comes_back(
     code, out = await paste(command(hass, paste))
     assert code == 0, out
     assert snapshot(home)[".claude/settings.json"] == by_hand[".claude/settings.json"]
-    assert "token" in config(home)["agents"]["claude_code"]
+    assert "token" in config(home)["connected"]["claude_code"]
+    assert config(home)["agents"]["claude_code"]["webhook_url"] == webhook
     await paste(disconnect(paste))
     assert snapshot(home) == by_hand
     assert config(home)["agents"]["claude_code"]["webhook_url"] == webhook
@@ -366,7 +368,7 @@ async def test_every_other_program_is_connected_and_disconnected(
     assert code == 0, out
     assert out.count(": connected, reports as") == len(programs) + 1
     assert "--agent junie --outcome" in out
-    assert set(config(home)["agents"]) == {*programs, "junie"}
+    assert set(config(home)["connected"]) == {*programs, "junie"}
     cursor = json.loads((home / ".cursor/hooks.json").read_text(encoding="utf-8"))
     assert cursor["hooks"]["stop"][0] == {"command": "mine"}
     assert (home / ".copilot/hooks/ha-harness-tracker.json").is_file()
@@ -412,6 +414,87 @@ async def test_a_script_cut_short_does_nothing(
     line = command(hass, paste).replace("| sh", "| head -n -1 | sh")
     assert await paste(line) == (0, "")
     assert snapshot(home) == before
+
+
+@needs_sh
+async def test_a_hook_running_another_copy_of_the_reporter_is_replaced(
+    hass: HomeAssistant, entries: list[ConfigEntry], home: Path, paste: Runner
+) -> None:
+    """That copy may be older than a computer's own access."""
+    copy = home / "tools/report_run.py"
+    copy.parent.mkdir()
+    copy.write_text("raise SystemExit(1)")
+    path = home / ".claude/settings.json"
+    doc = json.loads(CLAUDE)
+    old = f"{sys.executable} {copy} --hook claude_code"
+    doc["hooks"]["Stop"].append({"hooks": [{"type": "command", "command": old}]})
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    before = snapshot(home)
+    await paste(command(hass, paste))
+    stop = json.loads(path.read_text(encoding="utf-8"))["hooks"]["Stop"]
+    assert len(stop) == 2 and str(copy) not in str(stop)
+    await paste(disconnect(paste))
+    assert snapshot(home) == before
+
+
+@needs_sh
+async def test_a_hook_joins_a_list_without_touching_the_text_beside_it(
+    hass: HomeAssistant, entries: list[ConfigEntry], home: Path, paste: Runner
+) -> None:
+    await paste(command(hass, paste))
+    text = (home / ".claude/settings.json").read_text(encoding="utf-8")
+    line = '      { "hooks": [ {"type": "command", "command": "notify-send'
+    assert line in text and line in CLAUDE
+
+
+@needs_sh
+async def test_an_old_command_repairs_without_moving_to_another_agent(
+    hass: HomeAssistant, entries: list[ConfigEntry], home: Path, paste: Runner
+) -> None:
+    line = command(hass, paste)
+    await paste(line)
+    await add(hass, agent("claude_code", "Laptop"))
+    connect.async_get(hass).codes.new("http://ha.example.com", "Laptop")
+    code, out = await paste(line)
+    assert code == 0 and "already connected" in out, out
+
+
+@needs_sh
+async def test_access_goes_to_no_other_home_assistant(
+    hass: HomeAssistant, entries: list[ConfigEntry], home: Path, paste: Runner
+) -> None:
+    await paste(command(hass, paste))
+    record = home / ".config/ha-harness-tracker/computer.json"
+    doc = json.loads(record.read_text(encoding="utf-8"))
+    doc["url"] = "http://127.0.0.1:9"
+    record.write_text(json.dumps(doc), encoding="utf-8")
+    code, out = await paste(command(hass, paste))
+    assert code == 0, out
+    new = json.loads(record.read_text(encoding="utf-8"))
+    assert new["token"] != doc["token"] and new["url"] == paste.address  # type: ignore[attr-defined]
+
+
+@needs_sh
+async def test_an_answer_cut_off_undoes_everything(
+    hass: HomeAssistant,
+    entries: list[ConfigEntry],
+    home: Path,
+    paste: Runner,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def cut(self: Any, request: web.Request, entry_id: str) -> web.Response:
+        assert request.transport
+        request.transport.write(b"HTTP/1.1 200 OK\r\nContent-Length: 99\r\n\r\n{")
+        request.transport.close()
+        return web.Response()
+
+    views = "custom_components.agent_harness_performance_tracker.connect_views"
+    monkeypatch.setattr(f"{views}.ReportView._answer", cut)
+    before = snapshot(home)
+    code, out = await paste(command(hass, paste))
+    assert code == 1 and "undone" in out and "Traceback" not in out, out
+    assert snapshot(home) == before
+    assert connect.async_get(hass).computers.rows() == []
 
 
 # ------------------------------------------------------------------- the addresses
@@ -477,7 +560,7 @@ async def test_each_computer_reports_and_ends_alone(
     first = {"Authorization": f"Bearer {one}"}
     assert (await client.post(RELEASE, headers=first)).status == HTTPStatus.OK
     for path in (url, RELEASE, AGENTS):
-        refused = await client.post(path, headers=first)
+        refused = await client.post(path, headers=first, json={"code": "x" * 24})
         assert refused.status in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN)
     second = {"Authorization": f"Bearer {two}"}
     assert (await client.get(url, headers=second)).status == HTTPStatus.OK
@@ -543,6 +626,10 @@ async def test_the_scripts_hold_no_marker_and_a_strange_host_gets_none(
         connect.WINDOWS_PYTHON_SHA256
         in await (await client.get(f"{API}/disconnect.ps1")).text()
     )
+    for query, scheme in (("", "http"), ("?https", "https")):
+        sent = {"X-Forwarded-Proto": "h';id;'"}
+        text = await (await client.get(f"{API}/disconnect{query}", headers=sent)).text()
+        assert f"url='{scheme}://127.0.0.1" in text and ";id;" not in text
     odd = await client.get(f"{API}/disconnect", headers={"Host": "a';id;'"})
     assert odd.status == HTTPStatus.BAD_REQUEST
 
@@ -564,7 +651,7 @@ async def test_the_page_makes_a_command_lists_and_disconnects(
     assert page["connect"][0].startswith(
         f'curl -fsS "https://ha.example.com{API}/connect?code='
     )
-    assert page["disconnect"][1].endswith('disconnect.ps1" | iex')
+    assert page["disconnect"][1].endswith('disconnect.ps1?https" | iex')
     _, token = await connect.async_get(hass).computers.async_add("desk")
     page = await (await client.get(COMPUTERS)).json()
     assert page["computers"][0]["name"] == "desk" and token not in str(page)

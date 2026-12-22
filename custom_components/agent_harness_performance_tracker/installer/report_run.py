@@ -32,7 +32,8 @@ key once.
 
 CONFIG: ~/.config/ha-harness-tracker.json (0600), written by --setup:
     {"agents": {"claude_code": {"webhook_url": "...", "insecure": false}}}
-A computer connected from the Computers page has its own access in "token" there.
+A computer connected from the Computers page has its own access in "connected":
+    {"connected": {"claude_code": {"webhook_url": "...", "token": "..."}}}
 The 0.3 layout (top-level webhook_url, harness, label) is still read.
 Optional "miss_record": the RCA record whose gap tags the session-start line counts
 (HARNESS_LEDGER_MISSES overrides it).
@@ -57,6 +58,7 @@ import urllib.error
 import urllib.request
 import uuid
 from datetime import datetime, timedelta, timezone
+from http.client import HTTPException
 
 try:
     import tomllib
@@ -1474,7 +1476,12 @@ def load_config() -> dict:
 
 def agent_config(cfg: dict, program: str) -> dict:
     """The webhook and TLS choice for one agent program. The 0.3 layout's single
-    top-level webhook was Claude Code's: no other program's runs go there."""
+    top-level webhook was Claude Code's: no other program's runs go there. A
+    connected computer's own access comes first; it sits beside the webhooks, so a
+    copy of this file from before it keeps reporting."""
+    joined = cfg.get("connected")
+    if isinstance(joined, dict) and isinstance(joined.get(program), dict):
+        return joined[program]
     agents = cfg.get("agents") if isinstance(cfg.get("agents"), dict) else {}
     own = agents.get(program)
     if isinstance(own, dict) and own.get("webhook_url"):
@@ -1505,8 +1512,8 @@ def http(
         return err.code, err.read().decode("utf-8", "replace")
     except urllib.error.URLError as err:
         return 0, str(err.reason)
-    except OSError as err:
-        return 0, str(err)
+    except (OSError, HTTPException) as err:
+        return 0, str(err) or type(err).__name__
 
 
 def post(cfg: dict, run: dict) -> tuple[int, str]:
@@ -3610,7 +3617,10 @@ def _short_path(path: str) -> str:
 
     buf = ctypes.create_unicode_buffer(1024)
     got = ctypes.windll.kernel32.GetShortPathNameW(path, buf, 1024)  # type: ignore[attr-defined]
-    return buf.value if got else path
+    if got:
+        return buf.value
+    folder, name = os.path.split(path)  # only what exists has a short name
+    return os.path.join(_short_path(folder), name) if name else path
 
 
 def _write_doc(path: str, text: str) -> str | None:
@@ -3839,6 +3849,8 @@ def setup(url: str | None, register: bool, cwd: str) -> int:
     agents = cfg.get("agents") if isinstance(cfg.get("agents"), dict) else {}
     agents[program] = {"webhook_url": url, "insecure": insecure}
     cfg["agents"] = agents
+    if isinstance(cfg.get("connected"), dict):  # what was typed here is meant
+        cfg["connected"].pop(program, None)
     write_config(cfg)
     print(f"Wrote {CONFIG} (0600).")
     os.makedirs(STATE_DIR, exist_ok=True)
@@ -3933,6 +3945,8 @@ def configured_programs(cfg: dict) -> list[str]:
     names = {
         p for p, a in agents.items() if isinstance(a, dict) and a.get("webhook_url")
     }
+    if isinstance(cfg.get("connected"), dict):
+        names |= set(cfg["connected"])
     if cfg.get("webhook_url"):
         names.add("claude_code")
     return sorted(names)
