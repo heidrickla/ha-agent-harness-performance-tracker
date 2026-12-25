@@ -12,6 +12,7 @@ the pure-module tests one level up and error them at setup.
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
@@ -32,6 +33,18 @@ from custom_components.agent_harness_performance_tracker.const import (
 
 AGENT = "Claude Code on a workstation"
 WEBHOOK_ID = "test-webhook-id-0123456789abcdef"
+
+
+@pytest.fixture(autouse=True)
+async def enable_event_loop_debug() -> None:
+    """The plugin's loop checks without the call stack every future would record.
+
+    set_debug switches on the checks for callbacks on the wrong thread. get_debug is
+    what each new future and task asks before it walks the stack, a third of a run.
+    """
+    loop = asyncio.get_running_loop()
+    loop.set_debug(True)
+    loop.get_debug = lambda: False  # type: ignore[method-assign]
 
 
 @pytest.fixture(autouse=True)
