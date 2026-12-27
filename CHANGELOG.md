@@ -2,6 +2,12 @@
 
 Newest first, in the style of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.11.1] - 2026-12-27
+
+### Changed
+
+- The project's own checks run in less time. The integration works as it did in 0.11.0.
+
 ## [0.11.0] - 2026-12-22
 
 ### Added
